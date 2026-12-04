@@ -8,30 +8,113 @@ export interface EventFilters {
   is_featured?: boolean;
 }
 
-function adaptEvent(raw: Record<string, unknown>): EventItem {
-  const mockMatch = mockEvents.find((m) => m.slug === raw.slug || m.id === raw.id);
+function normalizeCategoryCompare(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/&/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\b(e|de|da|do)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function adaptEvent(raw: Record<string, unknown>): EventItem {
+  const cityObj = raw.city && typeof raw.city === 'object' ? (raw.city as Record<string, unknown>) : null;
+  const catObj = raw.category && typeof raw.category === 'object' ? (raw.category as Record<string, unknown>) : null;
+  const placeObj = raw.place && typeof raw.place === 'object' ? (raw.place as Record<string, unknown>) : null;
+
+  const parsedPrice =
+    raw.price !== undefined && raw.price !== null && raw.price !== ''
+      ? Number(raw.price)
+      : undefined;
+  const validPrice = parsedPrice !== undefined && Number.isFinite(parsedPrice) ? parsedPrice : undefined;
+
+  const hasExplicitIsFree = raw.is_free !== undefined && raw.is_free !== null;
+  const isFree = hasExplicitIsFree
+    ? raw.is_free === true || raw.is_free === 1 || raw.is_free === '1'
+    : validPrice === undefined || validPrice === 0;
+
+  const priceText = raw.price_text
+    ? String(raw.price_text)
+    : isFree
+    ? 'Gratuito'
+    : raw.is_price_on_request
+    ? 'A consultar'
+    : validPrice !== undefined
+    ? `R$ ${validPrice.toFixed(2).replace('.', ',')}`
+    : 'Sob consulta';
+
+  const startDate = String(raw.start_date || '');
+  const displayDate = raw.display_date
+    ? String(raw.display_date)
+    : startDate
+    ? (() => {
+        const clean = startDate.slice(0, 10);
+        const parsed = new Date(`${clean}T00:00:00`);
+        return Number.isNaN(parsed.getTime()) ? startDate : parsed.toLocaleDateString('pt-BR');
+      })()
+    : '';
+
+  const rawCityId = raw.city_id ?? cityObj?.id;
+  const rawCategoryId = raw.category_id ?? catObj?.id;
+  const rawPlaceId = raw.place_id ?? placeObj?.id;
+
   return {
     id: Number(raw.id),
-    title: String(raw.title || mockMatch?.title || ''),
-    slug: String(raw.slug || mockMatch?.slug || ''),
-    description: String(raw.description || mockMatch?.description || ''),
-    cover_image: String(raw.cover_image || raw.image || mockMatch?.cover_image || ''),
-    start_date: String(raw.start_date || mockMatch?.start_date || ''),
-    end_date: raw.end_date ? String(raw.end_date) : mockMatch?.end_date,
-    display_date: String(raw.display_date || mockMatch?.display_date || ''),
-    start_time: String(raw.start_time || mockMatch?.start_time || '19:00'),
-    end_time: raw.end_time ? String(raw.end_time) : mockMatch?.end_time,
-    place_name: String(raw.place_name || mockMatch?.place_name || 'Cariri'),
-    city_name: String(raw.city_name || mockMatch?.city_name || 'Cariri'),
-    city_slug: String(raw.city_slug || mockMatch?.city_slug || 'crato'),
-    address: String(raw.address || mockMatch?.address || ''),
-    price_text: String(raw.price_text || (raw.is_free ? 'Gratuito' : mockMatch?.price_text) || 'Gratuito'),
-    price: raw.price !== undefined ? Number(raw.price) : mockMatch?.price,
-    is_free: Boolean(raw.is_free ?? mockMatch?.is_free),
-    ticket_url: (raw.ticket_url as string) || mockMatch?.ticket_url || undefined,
-    organizer: String(raw.organizer || mockMatch?.organizer || 'Organização Local do Cariri'),
-    category: String(raw.category || mockMatch?.category || 'Cultura & Tradição'),
-    is_featured: Boolean(raw.is_featured ?? (raw.featured === 1 || mockMatch?.is_featured)),
+    place_id:
+      rawPlaceId !== undefined && rawPlaceId !== null && rawPlaceId !== ''
+        ? Number(rawPlaceId)
+        : null,
+    city_id:
+      rawCityId !== undefined && rawCityId !== null && rawCityId !== ''
+        ? Number(rawCityId)
+        : undefined,
+    category_id:
+      rawCategoryId !== undefined && rawCategoryId !== null && rawCategoryId !== ''
+        ? Number(rawCategoryId)
+        : undefined,
+    title: String(raw.title || ''),
+    slug: String(raw.slug || ''),
+    description: String(raw.description || ''),
+    cover_image: String(raw.cover_image || raw.image || ''),
+    start_date: startDate,
+    end_date: raw.end_date ? String(raw.end_date) : undefined,
+    display_date: displayDate,
+    start_time: String(raw.start_time || '19:00'),
+    end_time: raw.end_time ? String(raw.end_time) : undefined,
+    place_name: String(raw.place_name || raw.location_name || placeObj?.name || ''),
+    city_name: String(raw.city_name || cityObj?.name || ''),
+    city_slug: String(raw.city_slug || cityObj?.slug || ''),
+    address: String(raw.address || placeObj?.address || ''),
+    price_text: priceText,
+    price: validPrice,
+    price_min:
+      raw.price_min !== undefined && raw.price_min !== null && raw.price_min !== ''
+        ? Number(raw.price_min)
+        : undefined,
+    price_max:
+      raw.price_max !== undefined && raw.price_max !== null && raw.price_max !== ''
+        ? Number(raw.price_max)
+        : undefined,
+    is_price_on_request:
+      raw.is_price_on_request !== undefined ? Boolean(raw.is_price_on_request) : undefined,
+    is_free: isFree,
+    ticket_url: raw.ticket_url ? String(raw.ticket_url) : undefined,
+    organizer: raw.organizer ? String(raw.organizer) : undefined,
+    category: String((catObj ? catObj.name : raw.category) || raw.category_name || 'Cultura & Arte'),
+    is_featured: Boolean(raw.is_featured ?? (raw.featured === 1 || raw.featured === true)),
+    age_rating: raw.age_rating ? (String(raw.age_rating) as EventItem['age_rating']) : undefined,
+    recurrence: raw.recurrence ? String(raw.recurrence) : undefined,
+    event_status: raw.event_status
+      ? (String(raw.event_status) as EventItem['event_status'])
+      : undefined,
+    accessibility_info: Array.isArray(raw.accessibility_info)
+      ? (raw.accessibility_info as string[])
+      : undefined,
+    safety_info: Array.isArray(raw.safety_info) ? (raw.safety_info as string[]) : undefined,
+    status: raw.status ? (String(raw.status) as EventItem['status']) : undefined,
   };
 }
 
@@ -84,9 +167,15 @@ export const eventsApi = {
       adapted = adapted.filter((e) => e.city_slug === filters.city_slug);
     }
     if (filters.category) {
-      adapted = adapted.filter(
-        (e) => e.category.toLowerCase() === filters.category!.toLowerCase()
-      );
+      const targetCat = normalizeCategoryCompare(filters.category);
+      adapted = adapted.filter((e) => {
+        const eventCat = normalizeCategoryCompare(e.category);
+        return (
+          eventCat === targetCat ||
+          eventCat.includes(targetCat) ||
+          targetCat.includes(eventCat)
+        );
+      });
     }
 
     return adapted;
@@ -207,6 +296,15 @@ export const eventsApi = {
       return simulateNetworkDelay(newEvent, 150);
     }
 
+    const sanitizeImageUrl = (url?: string) => {
+      if (!url) return undefined;
+      const trimmed = url.trim();
+      if (!trimmed || /^data:/i.test(trimmed)) return undefined;
+      if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('/')) return trimmed;
+      return undefined;
+    };
+    const validCover = sanitizeImageUrl(data.cover_image);
+
     const payload = {
       title: data.title,
       slug: data.slug,
@@ -218,17 +316,25 @@ export const eventsApi = {
       end_date: data.end_date,
       start_time: data.start_time,
       end_time: data.end_time,
+      place_name: data.place_name,
       location_name: data.place_name,
       address: data.address,
       price: data.price,
+      price_min: data.price_min,
+      price_max: data.price_max,
+      is_price_on_request: data.is_price_on_request,
       is_free: data.is_free ? 1 : 0,
       ticket_url: data.ticket_url,
       organizer: data.organizer,
       category: data.category,
+      age_rating: data.age_rating,
+      recurrence: data.recurrence,
+      accessibility_info: data.accessibility_info,
+      safety_info: data.safety_info,
       featured: data.is_featured ? 1 : 0,
       status: data.status,
-      cover_image: data.cover_image,
-      image: data.cover_image,
+      cover_image: validCover,
+      image: validCover,
     };
 
     const response = await apiClient<unknown>('/admin/events', {
@@ -268,9 +374,17 @@ export const eventsApi = {
       location_name: data.place_name,
       address: data.address,
       price: data.is_free ? 0 : data.price,
+      price_min: data.price_min,
+      price_max: data.price_max,
+      is_price_on_request: data.is_price_on_request,
       is_free: data.is_free ? 1 : 0,
       ticket_url: data.ticket_url,
       organizer: data.organizer,
+      category: data.category,
+      age_rating: data.age_rating,
+      recurrence: data.recurrence,
+      accessibility_info: data.accessibility_info,
+      safety_info: data.safety_info,
       cover_image: validCover,
     };
 
@@ -347,6 +461,15 @@ export const eventsApi = {
       return simulateNetworkDelay(mockEvents[index], 120);
     }
 
+    const validCover =
+      data.cover_image === undefined
+        ? undefined
+        : data.cover_image.trim() === ''
+        ? null
+        : /^data:/i.test(data.cover_image.trim())
+        ? undefined
+        : data.cover_image.trim();
+
     const payload = {
       title: data.title,
       slug: data.slug,
@@ -358,31 +481,39 @@ export const eventsApi = {
       end_date: data.end_date,
       start_time: data.start_time,
       end_time: data.end_time,
+      place_name: data.place_name,
       location_name: data.place_name,
       address: data.address,
       price: data.price,
+      price_min: data.price_min,
+      price_max: data.price_max,
+      is_price_on_request: data.is_price_on_request,
       is_free: data.is_free !== undefined ? (data.is_free ? 1 : 0) : undefined,
       ticket_url: data.ticket_url,
       organizer: data.organizer,
       category: data.category,
+      age_rating: data.age_rating,
+      recurrence: data.recurrence,
+      accessibility_info: data.accessibility_info,
+      safety_info: data.safety_info,
       featured: data.is_featured !== undefined ? (data.is_featured ? 1 : 0) : undefined,
       status: data.status,
-      cover_image: data.cover_image,
-      image: data.cover_image,
+      cover_image: validCover,
+      image: validCover,
     };
 
-    let response: unknown;
-    try {
-      response = await apiClient<unknown>(`/admin/events/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify(payload),
-      });
-    } catch {
-      response = await apiClient<unknown>(`/admin/events/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify(payload),
-      });
-    }
+    const response = await apiClient<unknown>(`/admin/events/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }).catch((err) => {
+      if (err instanceof ApiError && (err.status === 405 || err.status === 404)) {
+        return apiClient<unknown>(`/admin/events/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+      }
+      throw err;
+    });
 
     const raw =
       (response as { data?: Record<string, unknown> })?.data ||

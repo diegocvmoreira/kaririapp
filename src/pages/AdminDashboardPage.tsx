@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { Place, EventItem, BusinessClaim, User, City, Category, EntityStatus, UserRole } from '../types';
 import { placesApi } from '../services/api/places';
 import { eventsApi } from '../services/api/events';
@@ -48,6 +48,41 @@ import {
   RefreshCw,
   UploadCloud,
 } from 'lucide-react';
+
+const AdminThumbnail: React.FC<{
+  src?: string;
+  alt: string;
+  sizeClass: string;
+  fallbackIcon: 'place' | 'event' | 'city';
+}> = ({ src, alt, sizeClass, fallbackIcon }) => {
+  const [hasError, setHasError] = useState(false);
+
+  if (!src || src.startsWith('/placeholders/') || hasError) {
+    return (
+      <div
+        className={`${sizeClass} bg-gray-100 text-gray-400 flex items-center justify-center shrink-0 border border-gray-100`}
+        aria-hidden="true"
+      >
+        {fallbackIcon === 'event' ? (
+          <Calendar className="w-5 h-5 text-amber-600" />
+        ) : fallbackIcon === 'city' ? (
+          <MapPin className="w-4 h-4 text-[#DE1F2A]" />
+        ) : (
+          <Building2 className="w-5 h-5 text-[#DE1F2A]" />
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      onError={() => setHasError(true)}
+      className={`${sizeClass} object-cover shrink-0 border border-gray-100`}
+    />
+  );
+};
 
 export const AdminDashboardPage: React.FC = () => {
   const [places, setPlaces] = useState<Place[]>([]);
@@ -124,17 +159,23 @@ export const AdminDashboardPage: React.FC = () => {
 
   // Toast / feedback message
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadSeqRef = useRef(0);
 
   // Diagnostics runner state
   const [diagResults, setDiagResults] = useState<EndpointDiagnosticResult[]>([]);
   const [isRunningDiag, setIsRunningDiag] = useState(false);
 
   const showFeedback = (type: 'success' | 'error', message: string) => {
+    if (feedbackTimerRef.current) {
+      clearTimeout(feedbackTimerRef.current);
+    }
     setFeedback({ type, message });
-    setTimeout(() => setFeedback(null), 4000);
+    feedbackTimerRef.current = setTimeout(() => setFeedback(null), 4000);
   };
 
   const loadAllData = () => {
+    const seq = ++loadSeqRef.current;
     setIsLoading(true);
     Promise.allSettled([
       placesApi.getAll(),
@@ -144,6 +185,7 @@ export const AdminDashboardPage: React.FC = () => {
       citiesApi.getAll(),
       categoriesApi.getAll(),
     ]).then(([placesRes, eventsRes, claimsRes, usersRes, citiesRes, categoriesRes]) => {
+      if (seq !== loadSeqRef.current) return;
       if (placesRes.status === 'fulfilled') setPlaces(placesRes.value);
       if (eventsRes.status === 'fulfilled') setEvents(eventsRes.value);
       if (claimsRes.status === 'fulfilled') setClaims(claimsRes.value);
@@ -167,6 +209,7 @@ export const AdminDashboardPage: React.FC = () => {
     window.addEventListener('kariri:places_updated', handleUpdate);
     window.addEventListener('kariri:events_updated', handleUpdate);
     return () => {
+      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
       window.removeEventListener('kariri:places_updated', handleUpdate);
       window.removeEventListener('kariri:events_updated', handleUpdate);
     };
@@ -276,8 +319,10 @@ export const AdminDashboardPage: React.FC = () => {
       }
       setIsCityModalOpen(false);
       setEditingCity(null);
-    } catch (err: any) {
-      showFeedback('error', err?.message || 'Falha ao salvar cidade.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Falha ao salvar cidade.';
+      showFeedback('error', msg);
+      throw err;
     }
   };
 
@@ -330,7 +375,9 @@ export const AdminDashboardPage: React.FC = () => {
       );
       showFeedback('success', `Reivindicação de "${rejectingClaim.place_name}" rejeitada.`);
     } catch (err: unknown) {
-      showFeedback('error', 'Falha ao rejeitar reivindicação.');
+      const msg = err instanceof Error ? err.message : 'Falha ao rejeitar reivindicação.';
+      showFeedback('error', msg);
+      throw err;
     }
   };
 
@@ -392,15 +439,17 @@ export const AdminDashboardPage: React.FC = () => {
   });
 
   const totalPlacePages = Math.max(1, Math.ceil(filteredPlaces.length / PLACES_PER_PAGE));
+  const safePlacePage = Math.min(placePage, totalPlacePages);
   const paginatedPlaces = filteredPlaces.slice(
-    (placePage - 1) * PLACES_PER_PAGE,
-    placePage * PLACES_PER_PAGE
+    (safePlacePage - 1) * PLACES_PER_PAGE,
+    safePlacePage * PLACES_PER_PAGE
   );
 
   const totalEventPages = Math.max(1, Math.ceil(filteredEvents.length / EVENTS_PER_PAGE));
+  const safeEventPage = Math.min(eventPage, totalEventPages);
   const paginatedEvents = filteredEvents.slice(
-    (eventPage - 1) * EVENTS_PER_PAGE,
-    eventPage * EVENTS_PER_PAGE
+    (safeEventPage - 1) * EVENTS_PER_PAGE,
+    safeEventPage * EVENTS_PER_PAGE
   );
 
   // Filtering cities
@@ -431,9 +480,10 @@ export const AdminDashboardPage: React.FC = () => {
   });
 
   const totalCityPages = Math.max(1, Math.ceil(filteredCities.length / CITIES_PER_PAGE));
+  const safeCityPage = Math.min(cityPage, totalCityPages);
   const paginatedCities = filteredCities.slice(
-    (cityPage - 1) * CITIES_PER_PAGE,
-    cityPage * CITIES_PER_PAGE
+    (safeCityPage - 1) * CITIES_PER_PAGE,
+    safeCityPage * CITIES_PER_PAGE
   );
 
   // Filtering users
@@ -448,15 +498,17 @@ export const AdminDashboardPage: React.FC = () => {
   });
 
   const totalUserPages = Math.max(1, Math.ceil(filteredUsers.length / USERS_PER_PAGE));
+  const safeUserPage = Math.min(userPage, totalUserPages);
   const paginatedUsers = filteredUsers.slice(
-    (userPage - 1) * USERS_PER_PAGE,
-    userPage * USERS_PER_PAGE
+    (safeUserPage - 1) * USERS_PER_PAGE,
+    safeUserPage * USERS_PER_PAGE
   );
 
   const totalClaimPages = Math.max(1, Math.ceil(claims.length / CLAIMS_PER_PAGE));
+  const safeClaimPage = Math.min(claimPage, totalClaimPages);
   const paginatedClaims = claims.slice(
-    (claimPage - 1) * CLAIMS_PER_PAGE,
-    claimPage * CLAIMS_PER_PAGE
+    (safeClaimPage - 1) * CLAIMS_PER_PAGE,
+    safeClaimPage * CLAIMS_PER_PAGE
   );
 
   const getCategoryBadge = (category?: ApiDiagnosticCategory) => {
@@ -745,10 +797,11 @@ export const AdminDashboardPage: React.FC = () => {
                     className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 group hover:bg-gray-50/50 p-2 rounded-2xl transition"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <img
+                      <AdminThumbnail
                         src={place.cover_image}
                         alt={place.name}
-                        className="w-14 h-14 rounded-2xl object-cover shrink-0 border border-gray-100"
+                        sizeClass="w-14 h-14 rounded-2xl"
+                        fallbackIcon="place"
                       />
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
@@ -825,11 +878,11 @@ export const AdminDashboardPage: React.FC = () => {
                 <span className="text-xs text-gray-500">
                   Mostrando{' '}
                   <strong className="text-gray-900">
-                    {(placePage - 1) * PLACES_PER_PAGE + 1}
+                    {(safePlacePage - 1) * PLACES_PER_PAGE + 1}
                   </strong>{' '}
                   a{' '}
                   <strong className="text-gray-900">
-                    {Math.min(placePage * PLACES_PER_PAGE, filteredPlaces.length)}
+                    {Math.min(safePlacePage * PLACES_PER_PAGE, filteredPlaces.length)}
                   </strong>{' '}
                   de <strong className="text-gray-900">{filteredPlaces.length}</strong> locais
                 </span>
@@ -837,8 +890,8 @@ export const AdminDashboardPage: React.FC = () => {
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setPlacePage((p) => Math.max(1, p - 1))}
-                    disabled={placePage <= 1}
+                    onClick={() => setPlacePage(Math.max(1, safePlacePage - 1))}
+                    disabled={safePlacePage <= 1}
                     className="p-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-40 disabled:pointer-events-none transition flex items-center gap-1 text-xs font-semibold px-2"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
@@ -846,13 +899,13 @@ export const AdminDashboardPage: React.FC = () => {
                   </button>
 
                   <span className="text-xs font-bold text-gray-700 px-2">
-                    {placePage} / {totalPlacePages}
+                    {safePlacePage} / {totalPlacePages}
                   </span>
 
                   <button
                     type="button"
-                    onClick={() => setPlacePage((p) => Math.min(totalPlacePages, p + 1))}
-                    disabled={placePage >= totalPlacePages}
+                    onClick={() => setPlacePage(Math.min(totalPlacePages, safePlacePage + 1))}
+                    disabled={safePlacePage >= totalPlacePages}
                     className="p-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-40 disabled:pointer-events-none transition flex items-center gap-1 text-xs font-semibold px-2"
                   >
                     <span>Próxima</span>
@@ -927,10 +980,11 @@ export const AdminDashboardPage: React.FC = () => {
                     className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 group hover:bg-gray-50/50 p-2 rounded-2xl transition"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <img
+                      <AdminThumbnail
                         src={event.cover_image}
                         alt={event.title}
-                        className="w-14 h-14 rounded-2xl object-cover shrink-0 border border-gray-100"
+                        sizeClass="w-14 h-14 rounded-2xl"
+                        fallbackIcon="event"
                       />
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
@@ -1007,11 +1061,11 @@ export const AdminDashboardPage: React.FC = () => {
                 <span className="text-xs text-gray-500">
                   Mostrando{' '}
                   <strong className="text-gray-900">
-                    {(eventPage - 1) * EVENTS_PER_PAGE + 1}
+                    {(safeEventPage - 1) * EVENTS_PER_PAGE + 1}
                   </strong>{' '}
                   a{' '}
                   <strong className="text-gray-900">
-                    {Math.min(eventPage * EVENTS_PER_PAGE, filteredEvents.length)}
+                    {Math.min(safeEventPage * EVENTS_PER_PAGE, filteredEvents.length)}
                   </strong>{' '}
                   de <strong className="text-gray-900">{filteredEvents.length}</strong> eventos
                 </span>
@@ -1019,8 +1073,8 @@ export const AdminDashboardPage: React.FC = () => {
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setEventPage((p) => Math.max(1, p - 1))}
-                    disabled={eventPage <= 1}
+                    onClick={() => setEventPage(Math.max(1, safeEventPage - 1))}
+                    disabled={safeEventPage <= 1}
                     className="p-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-40 disabled:pointer-events-none transition flex items-center gap-1 text-xs font-semibold px-2"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
@@ -1028,13 +1082,13 @@ export const AdminDashboardPage: React.FC = () => {
                   </button>
 
                   <span className="text-xs font-bold text-gray-700 px-2">
-                    {eventPage} / {totalEventPages}
+                    {safeEventPage} / {totalEventPages}
                   </span>
 
                   <button
                     type="button"
-                    onClick={() => setEventPage((p) => Math.min(totalEventPages, p + 1))}
-                    disabled={eventPage >= totalEventPages}
+                    onClick={() => setEventPage(Math.min(totalEventPages, safeEventPage + 1))}
+                    disabled={safeEventPage >= totalEventPages}
                     className="p-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-40 disabled:pointer-events-none transition flex items-center gap-1 text-xs font-semibold px-2"
                   >
                     <span>Próxima</span>
@@ -1129,17 +1183,12 @@ export const AdminDashboardPage: React.FC = () => {
                     <tr key={c.id} className="hover:bg-gray-50/60 transition">
                       <td className="py-3 px-3">
                         <div className="flex items-center gap-2.5">
-                          {c.image ? (
-                            <img
-                              src={c.image}
-                              alt={c.name}
-                              className="w-8 h-8 rounded-xl object-cover shrink-0"
-                            />
-                          ) : (
-                            <div className="w-8 h-8 rounded-xl bg-red-50 text-[#DE1F2A] flex items-center justify-center shrink-0 font-bold text-xs">
-                              <MapPin className="w-4 h-4" />
-                            </div>
-                          )}
+                          <AdminThumbnail
+                            src={c.image}
+                            alt={c.name}
+                            sizeClass="w-8 h-8 rounded-xl"
+                            fallbackIcon="city"
+                          />
                           <div>
                             <p className="font-bold text-gray-900">{c.name}</p>
                             <p className="text-[10px] text-gray-400">slug: {c.slug}</p>
@@ -1230,11 +1279,11 @@ export const AdminDashboardPage: React.FC = () => {
                 <span className="text-xs text-gray-500">
                   Mostrando{' '}
                   <strong className="text-gray-900">
-                    {(cityPage - 1) * CITIES_PER_PAGE + 1}
+                    {(safeCityPage - 1) * CITIES_PER_PAGE + 1}
                   </strong>{' '}
                   a{' '}
                   <strong className="text-gray-900">
-                    {Math.min(cityPage * CITIES_PER_PAGE, filteredCities.length)}
+                    {Math.min(safeCityPage * CITIES_PER_PAGE, filteredCities.length)}
                   </strong>{' '}
                   de <strong className="text-gray-900">{filteredCities.length}</strong> cidades
                 </span>
@@ -1242,8 +1291,8 @@ export const AdminDashboardPage: React.FC = () => {
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setCityPage((p) => Math.max(1, p - 1))}
-                    disabled={cityPage <= 1}
+                    onClick={() => setCityPage(Math.max(1, safeCityPage - 1))}
+                    disabled={safeCityPage <= 1}
                     className="p-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-40 disabled:pointer-events-none transition flex items-center gap-1 text-xs font-semibold px-2"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
@@ -1251,13 +1300,13 @@ export const AdminDashboardPage: React.FC = () => {
                   </button>
 
                   <span className="text-xs font-bold text-gray-700 px-2">
-                    {cityPage} / {totalCityPages}
+                    {safeCityPage} / {totalCityPages}
                   </span>
 
                   <button
                     type="button"
-                    onClick={() => setCityPage((p) => Math.min(totalCityPages, p + 1))}
-                    disabled={cityPage >= totalCityPages}
+                    onClick={() => setCityPage(Math.min(totalCityPages, safeCityPage + 1))}
+                    disabled={safeCityPage >= totalCityPages}
                     className="p-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-40 disabled:pointer-events-none transition flex items-center gap-1 text-xs font-semibold px-2"
                   >
                     <span>Próxima</span>
@@ -1302,6 +1351,7 @@ export const AdminDashboardPage: React.FC = () => {
               <option value="admin">Administrador (admin)</option>
               <option value="business">Comercial / Empresa (business)</option>
               <option value="user">Usuário Comum (user)</option>
+              <option value="visitor">Visitante (visitor)</option>
             </select>
 
             <select
@@ -1338,7 +1388,7 @@ export const AdminDashboardPage: React.FC = () => {
                       <td className="py-3 px-3">
                         <div className="flex items-center gap-2.5">
                           <div className="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center font-bold text-gray-700 text-xs shrink-0">
-                            {u.name.charAt(0)}
+                            {(u.name || u.email || '?').trim().charAt(0).toUpperCase() || '?'}
                           </div>
                           <div>
                             <p className="font-bold text-gray-900">{u.name}</p>
@@ -1353,6 +1403,12 @@ export const AdminDashboardPage: React.FC = () => {
                           onChange={(e) => handleChangeUserRole(u, e.target.value as UserRole)}
                           className="px-2 py-1 rounded-lg border border-gray-200 bg-white text-xs font-semibold focus:outline-none focus:border-[#DE1F2A]"
                         >
+                          {!['visitor', 'user', 'business', 'admin'].includes(u.role) && (
+                            <option value={u.role} disabled>
+                              {u.role} (legado)
+                            </option>
+                          )}
+                          <option value="visitor">Visitante (visitor)</option>
                           <option value="user">Usuário (user)</option>
                           <option value="business">Empresa (business)</option>
                           <option value="admin">Admin (admin)</option>
@@ -1398,11 +1454,11 @@ export const AdminDashboardPage: React.FC = () => {
                 <span className="text-xs text-gray-500">
                   Mostrando{' '}
                   <strong className="text-gray-900">
-                    {(userPage - 1) * USERS_PER_PAGE + 1}
+                    {(safeUserPage - 1) * USERS_PER_PAGE + 1}
                   </strong>{' '}
                   a{' '}
                   <strong className="text-gray-900">
-                    {Math.min(userPage * USERS_PER_PAGE, filteredUsers.length)}
+                    {Math.min(safeUserPage * USERS_PER_PAGE, filteredUsers.length)}
                   </strong>{' '}
                   de <strong className="text-gray-900">{filteredUsers.length}</strong> usuários
                 </span>
@@ -1410,8 +1466,8 @@ export const AdminDashboardPage: React.FC = () => {
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setUserPage((p) => Math.max(1, p - 1))}
-                    disabled={userPage <= 1}
+                    onClick={() => setUserPage(Math.max(1, safeUserPage - 1))}
+                    disabled={safeUserPage <= 1}
                     className="p-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-40 disabled:pointer-events-none transition flex items-center gap-1 text-xs font-semibold px-2"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
@@ -1419,13 +1475,13 @@ export const AdminDashboardPage: React.FC = () => {
                   </button>
 
                   <span className="text-xs font-bold text-gray-700 px-2">
-                    {userPage} / {totalUserPages}
+                    {safeUserPage} / {totalUserPages}
                   </span>
 
                   <button
                     type="button"
-                    onClick={() => setUserPage((p) => Math.min(totalUserPages, p + 1))}
-                    disabled={userPage >= totalUserPages}
+                    onClick={() => setUserPage(Math.min(totalUserPages, safeUserPage + 1))}
+                    disabled={safeUserPage >= totalUserPages}
                     className="p-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-40 disabled:pointer-events-none transition flex items-center gap-1 text-xs font-semibold px-2"
                   >
                     <span>Próxima</span>
@@ -1540,11 +1596,11 @@ export const AdminDashboardPage: React.FC = () => {
                 <span className="text-xs text-gray-500">
                   Mostrando{' '}
                   <strong className="text-gray-900">
-                    {(claimPage - 1) * CLAIMS_PER_PAGE + 1}
+                    {(safeClaimPage - 1) * CLAIMS_PER_PAGE + 1}
                   </strong>{' '}
                   a{' '}
                   <strong className="text-gray-900">
-                    {Math.min(claimPage * CLAIMS_PER_PAGE, claims.length)}
+                    {Math.min(safeClaimPage * CLAIMS_PER_PAGE, claims.length)}
                   </strong>{' '}
                   de <strong className="text-gray-900">{claims.length}</strong> solicitações
                 </span>
@@ -1552,8 +1608,8 @@ export const AdminDashboardPage: React.FC = () => {
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setClaimPage((p) => Math.max(1, p - 1))}
-                    disabled={claimPage <= 1}
+                    onClick={() => setClaimPage(Math.max(1, safeClaimPage - 1))}
+                    disabled={safeClaimPage <= 1}
                     className="p-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-40 disabled:pointer-events-none transition flex items-center gap-1 text-xs font-semibold px-2"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
@@ -1561,13 +1617,13 @@ export const AdminDashboardPage: React.FC = () => {
                   </button>
 
                   <span className="text-xs font-bold text-gray-700 px-2">
-                    {claimPage} / {totalClaimPages}
+                    {safeClaimPage} / {totalClaimPages}
                   </span>
 
                   <button
                     type="button"
-                    onClick={() => setClaimPage((p) => Math.min(totalClaimPages, p + 1))}
-                    disabled={claimPage >= totalClaimPages}
+                    onClick={() => setClaimPage(Math.min(totalClaimPages, safeClaimPage + 1))}
+                    disabled={safeClaimPage >= totalClaimPages}
                     className="p-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-40 disabled:pointer-events-none transition flex items-center gap-1 text-xs font-semibold px-2"
                   >
                     <span>Próxima</span>

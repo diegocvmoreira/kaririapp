@@ -162,5 +162,26 @@ export async function apiClient<T>(
     throw new ApiError(response.status, errorMessage, errorBody, endpoint);
   }
 
-  return response.json();
+  if (response.status === 204 || response.status === 205) {
+    return undefined as T;
+  }
+
+  const rawText = await response.text();
+  if (!rawText || rawText.trim() === '') {
+    return undefined as T;
+  }
+
+  try {
+    return JSON.parse(rawText) as T;
+  } catch (parseErr) {
+    throw new ApiError(
+      response.status,
+      'Servidor retornou resposta em formato JSON inválido.',
+      {
+        rawText: rawText.slice(0, 200),
+        parseError: parseErr instanceof Error ? parseErr.message : String(parseErr),
+      },
+      endpoint
+    );
+  }
 }

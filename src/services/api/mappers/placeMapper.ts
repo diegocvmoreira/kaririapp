@@ -40,6 +40,16 @@ export interface ApiPlaceRaw {
   coordinate_confidence?: string | null;
   distance_km?: number | null;
   tags?: string[] | null;
+  city?: {
+    id?: number | null;
+    name?: string | null;
+    slug?: string | null;
+  } | null;
+  category?: {
+    id?: number | null;
+    name?: string | null;
+    slug?: string | null;
+  } | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -239,8 +249,10 @@ export function formatOpeningHours(raw: unknown): string {
  * - Converte flags numéricas para booleanos (featured: 1 -> is_featured: true).
  */
 export function mapApiPlaceToPlace(raw: ApiPlaceRaw): Place {
-  const cityInfo = CITY_NAMES_BY_ID[raw.city_id || 1] || { name: 'Cariri', slug: 'cariri' };
-  const catInfo = CATEGORY_NAMES_BY_ID[raw.category_id || 1] || { name: 'Geral', slug: 'geral' };
+  const rawCityId = Number(raw.city_id || raw.city?.id || 1);
+  const rawCategoryId = Number(raw.category_id || raw.category?.id || 1);
+  const cityInfo = CITY_NAMES_BY_ID[rawCityId] || { name: 'Cariri', slug: 'cariri' };
+  const catInfo = CATEGORY_NAMES_BY_ID[rawCategoryId] || { name: 'Geral', slug: 'geral' };
 
   const parsedRating =
     typeof raw.rating === 'string'
@@ -262,7 +274,7 @@ export function mapApiPlaceToPlace(raw: ApiPlaceRaw): Place {
   const finalLatitude = Number.isFinite(latNumber) ? (latNumber as number) : null;
   const finalLongitude = Number.isFinite(lngNumber) ? (lngNumber as number) : null;
 
-  const categorySlug = raw.category_slug || catInfo.slug;
+  const categorySlug = raw.category_slug || raw.category?.slug || catInfo.slug;
   const placeholderCover = CATEGORY_PLACEHOLDERS[categorySlug] || '/placeholders/local.svg';
   const cover = raw.cover_image || raw.image || placeholderCover;
   const images = Array.isArray(raw.images) && raw.images.length > 0
@@ -276,12 +288,12 @@ export function mapApiPlaceToPlace(raw: ApiPlaceRaw): Place {
     slug: String(raw.slug || ''),
     short_description: raw.short_description || '',
     description: raw.description || raw.short_description || '',
-    category_id: Number(raw.category_id || 1),
-    category_name: raw.category_name || catInfo.name,
+    category_id: rawCategoryId,
+    category_name: raw.category_name || raw.category?.name || catInfo.name,
     category_slug: categorySlug,
-    city_id: Number(raw.city_id || 1),
-    city_name: raw.city_name || cityInfo.name,
-    city_slug: raw.city_slug || cityInfo.slug,
+    city_id: rawCityId,
+    city_name: raw.city_name || raw.city?.name || cityInfo.name,
+    city_slug: raw.city_slug || raw.city?.slug || cityInfo.slug,
     neighborhood: raw.neighborhood || '',
     address: raw.address || `${cityInfo.name} - CE`,
     zipcode: raw.zipcode || undefined,

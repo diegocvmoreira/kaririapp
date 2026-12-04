@@ -1,5 +1,5 @@
 import React from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { LoadingState } from '../common/LoadingState';
 import { ShieldAlert } from 'lucide-react';
@@ -37,18 +37,18 @@ export const RequireAdmin: React.FC<RequireAdminProps> = ({ children }) => {
           Sua conta atual ({user.email}) não possui permissões administrativas para acessar esta área de gerenciamento.
         </p>
         <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-2">
-          <a
-            href="/perfil"
+          <Link
+            to="/perfil"
             className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gray-900 text-white font-bold text-xs hover:bg-black transition"
           >
             Voltar para o Perfil
-          </a>
-          <a
-            href="/"
+          </Link>
+          <Link
+            to="/"
             className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gray-100 text-gray-700 font-bold text-xs hover:bg-gray-200 transition"
           >
             Ir para a Página Inicial
-          </a>
+          </Link>
         </div>
       </div>
     );

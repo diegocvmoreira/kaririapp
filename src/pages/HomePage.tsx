@@ -64,6 +64,8 @@ export const HomePage: React.FC = () => {
   const featuredRailRef = useRef<HTMLDivElement>(null);
   const eventsRailRef = useRef<HTMLDivElement>(null);
 
+  const fetchSeqRef = useRef(0);
+
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string>('Não foi possível carregar as informações do Cariri.');
@@ -78,6 +80,7 @@ export const HomePage: React.FC = () => {
   }, []);
 
   const fetchData = async () => {
+    const seq = ++fetchSeqRef.current;
     setIsLoading(true);
     setHasError(false);
     setDiagnostic(undefined);
@@ -96,11 +99,14 @@ export const HomePage: React.FC = () => {
         eventsApi.getAll(cityFilter),
       ]);
 
+      if (seq !== fetchSeqRef.current) return;
+
       setCategories(catsData);
       setFeaturedPlaces(featuredData);
       setNearbyPlaces(nearbyData);
       setEvents(eventsData);
     } catch (err: unknown) {
+      if (seq !== fetchSeqRef.current) return;
       setHasError(true);
       if (err instanceof ApiError) {
         setErrorMessage(err.userFriendlyMessage);
@@ -112,7 +118,9 @@ export const HomePage: React.FC = () => {
         setErrorMessage('Não foi possível conectar com o servidor da API.');
       }
     } finally {
-      setIsLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setIsLoading(false);
+      }
     }
   };
 
@@ -147,12 +155,15 @@ export const HomePage: React.FC = () => {
   };
 
   // Quick Filter Application
+  const hasRealPhoto = (cover?: string) =>
+    Boolean(cover && cover.length >= 5 && !cover.startsWith('/placeholders/'));
+
   const applyQuickFiltersToPlaces = (items: Place[]) => {
     return items.filter((p) => {
       if (filterOpenNow && !p.is_open_now) return false;
       if (filterFree && p.price_level > 1) return false;
       if (filterAccessible && (!p.accessibility || p.accessibility.length === 0)) return false;
-      if (filterWithPhotos && (!p.cover_image || p.cover_image.length < 5)) return false;
+      if (filterWithPhotos && !hasRealPhoto(p.cover_image)) return false;
       return true;
     });
   };
@@ -160,7 +171,7 @@ export const HomePage: React.FC = () => {
   const applyQuickFiltersToEvents = (items: EventItem[]) => {
     return items.filter((e) => {
       if (filterFree && !e.is_free) return false;
-      if (filterWithPhotos && (!e.cover_image || e.cover_image.length < 5)) return false;
+      if (filterWithPhotos && !hasRealPhoto(e.cover_image)) return false;
       return true;
     });
   };
@@ -209,7 +220,8 @@ export const HomePage: React.FC = () => {
 
             <SearchBar
               value={searchQuery}
-              onChange={handleSearchSubmit}
+              onChange={setSearchQuery}
+              onSubmit={handleSearchSubmit}
               placeholder="Onde vamos hoje? (ex: Sirigado, trilhas, café...)"
               className="w-full"
             />

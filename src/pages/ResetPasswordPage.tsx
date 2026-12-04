@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { authApi } from '../services/api/auth';
 import { KaririLogo } from '../components/common/KaririLogo';
@@ -20,12 +20,19 @@ export const ResetPasswordPage: React.FC = () => {
   const [isSuccess, setIsSuccess] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [isTokenExpired, setIsTokenExpired] = useState(false);
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setPageMeta({
       title: 'Redefinir Senha - Kariri.app',
       description: 'Crie uma nova senha de acesso para sua conta no Kariri.app.',
     });
+
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+    };
   }, []);
 
   // Mesma régua de força de senha do cadastro
@@ -90,7 +97,10 @@ export const ResetPasswordPage: React.FC = () => {
       });
 
       setIsSuccess(true);
-      setTimeout(() => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+      redirectTimerRef.current = setTimeout(() => {
         navigate('/login');
       }, 3500);
     } catch (err: any) {

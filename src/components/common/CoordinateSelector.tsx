@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { MapPin, Navigation, HelpCircle, CheckCircle2, AlertTriangle, Crosshair, ChevronDown, ChevronUp } from 'lucide-react';
 
 interface CoordinateSelectorProps {
@@ -27,8 +27,30 @@ export const CoordinateSelector: React.FC<CoordinateSelectorProps> = ({
   const [coordType, setCoordType] = useState<'none' | 'gps' | 'city_approx' | 'manual'>(
     latitude !== null && longitude !== null ? 'manual' : 'none'
   );
+  const [latInput, setLatInput] = useState<string>(
+    latitude !== null && Number.isFinite(latitude) ? String(latitude) : ''
+  );
+  const [lngInput, setLngInput] = useState<string>(
+    longitude !== null && Number.isFinite(longitude) ? String(longitude) : ''
+  );
 
-  const hasCoords = latitude !== null && longitude !== null && !isNaN(latitude) && !isNaN(longitude);
+  useEffect(() => {
+    if (latitude === null) {
+      setLatInput((prev) => (prev === '-' || prev.endsWith('.') ? prev : ''));
+    } else if (Number.isFinite(latitude)) {
+      setLatInput((prev) => (parseFloat(prev) === latitude ? prev : String(latitude)));
+    }
+  }, [latitude]);
+
+  useEffect(() => {
+    if (longitude === null) {
+      setLngInput((prev) => (prev === '-' || prev.endsWith('.') ? prev : ''));
+    } else if (Number.isFinite(longitude)) {
+      setLngInput((prev) => (parseFloat(prev) === longitude ? prev : String(longitude)));
+    }
+  }, [longitude]);
+
+  const hasCoords = latitude !== null && longitude !== null && Number.isFinite(latitude) && Number.isFinite(longitude);
 
   // Caminho 1: GPS do usuário
   const handleUseMyLocation = () => {
@@ -94,19 +116,41 @@ export const CoordinateSelector: React.FC<CoordinateSelectorProps> = ({
     setCoordType('none');
     setGpsError(null);
     setGpsAccuracy(null);
+    setLatInput('');
+    setLngInput('');
     onChange(null, null, 'unknown');
   };
 
   const handleManualLatChange = (val: string) => {
-    const parsed = val.trim() === '' ? null : parseFloat(val);
+    setLatInput(val);
     setCoordType('manual');
-    onChange(parsed, longitude, 'manual');
+    const trimmed = val.trim();
+    if (trimmed === '') {
+      onChange(null, longitude, 'manual');
+      return;
+    }
+    if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      if (Number.isFinite(parsed)) {
+        onChange(parsed, longitude, 'manual');
+      }
+    }
   };
 
   const handleManualLngChange = (val: string) => {
-    const parsed = val.trim() === '' ? null : parseFloat(val);
+    setLngInput(val);
     setCoordType('manual');
-    onChange(latitude, parsed, 'manual');
+    const trimmed = val.trim();
+    if (trimmed === '') {
+      onChange(latitude, null, 'manual');
+      return;
+    }
+    if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      if (Number.isFinite(parsed)) {
+        onChange(latitude, parsed, 'manual');
+      }
+    }
   };
 
   return (
@@ -260,9 +304,9 @@ export const CoordinateSelector: React.FC<CoordinateSelectorProps> = ({
                 Latitude (ex: -7.234100)
               </label>
               <input
-                type="number"
-                step="any"
-                value={latitude !== null ? latitude : ''}
+                type="text"
+                inputMode="decimal"
+                value={latInput}
                 onChange={(e) => handleManualLatChange(e.target.value)}
                 placeholder="Vazio (sem coordenadas)"
                 className="w-full p-2 bg-white border border-gray-200 rounded-xl font-mono text-xs focus:outline-none focus:border-[#DE1F2A]"
@@ -273,9 +317,9 @@ export const CoordinateSelector: React.FC<CoordinateSelectorProps> = ({
                 Longitude (ex: -39.412400)
               </label>
               <input
-                type="number"
-                step="any"
-                value={longitude !== null ? longitude : ''}
+                type="text"
+                inputMode="decimal"
+                value={lngInput}
                 onChange={(e) => handleManualLngChange(e.target.value)}
                 placeholder="Vazio (sem coordenadas)"
                 className="w-full p-2 bg-white border border-gray-200 rounded-xl font-mono text-xs focus:outline-none focus:border-[#DE1F2A]"

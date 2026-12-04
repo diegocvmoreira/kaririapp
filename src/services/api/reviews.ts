@@ -70,7 +70,7 @@ export const reviewsApi = {
         place_id: placeId,
         user_id: currentUser?.id,
         user_name: currentUser?.name || 'Explorador do Cariri',
-        user_avatar: currentUser?.avatar,
+        user_avatar: currentUser?.avatar || undefined,
         rating: input.rating,
         comment: input.comment.trim(),
         status: 'pending', // Obrigatoriamente 'pending' até aprovação

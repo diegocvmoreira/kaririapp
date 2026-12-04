@@ -93,6 +93,18 @@ export const CreateEventPage: React.FC = () => {
     placesApi.getAll().then(setPlaces).catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (cities.length > 0 && !cities.some((c) => c.id === Number(cityId))) {
+      setCityId(cities[0].id);
+    }
+  }, [cities, cityId]);
+
+  useEffect(() => {
+    if (categories.length > 0 && !categories.some((c) => c.id === Number(categoryId))) {
+      setCategoryId(categories[0].id);
+    }
+  }, [categories, categoryId]);
+
   const selectedCity = cities.find((c) => c.id === Number(cityId));
   const selectedCat = categories.find((c) => c.id === Number(categoryId));
   const selectedPlace = placeId ? places.find((p) => p.id === Number(placeId)) : null;
@@ -178,21 +190,30 @@ export const CreateEventPage: React.FC = () => {
       return;
     }
 
-    setIsSubmitting(true);
-    setErrorMessage(null);
-
-    const isPublicUser = user?.role !== 'admin';
-
     if (!isAuthenticated) {
       navigate(`/login?redirect=${encodeURIComponent('/eventos/novo')}`);
       return;
     }
 
+    const isPublicUser = user?.role !== 'admin';
+
     if (!isEmailVerified && isPublicUser) {
       setErrorMessage(`É necessário confirmar seu endereço de e-mail (${user?.email || ''}) antes de submeter novos eventos. Verifique sua caixa de entrada.`);
-      setIsSubmitting(false);
       return;
     }
+
+    setIsSubmitting(true);
+    setErrorMessage(null);
+
+    const validPrice = price !== undefined && Number.isFinite(price) ? price : undefined;
+    const validPriceMin = priceMin !== undefined && Number.isFinite(priceMin) ? priceMin : undefined;
+    const validPriceMax = priceMax !== undefined && Number.isFinite(priceMax) ? priceMax : undefined;
+    const parsedDisplayDate = startDate
+      ? (() => {
+          const d = new Date(`${startDate.slice(0, 10)}T00:00:00`);
+          return Number.isNaN(d.getTime()) ? startDate : d.toLocaleDateString('pt-BR');
+        })()
+      : 'A definir';
 
     try {
       const created = await (isPublicUser ? eventsApi.submitContribution : eventsApi.create)({
@@ -208,22 +229,22 @@ export const CreateEventPage: React.FC = () => {
         address: address.trim() || selectedPlace?.address || '',
         start_date: startDate,
         end_date: endDate || undefined,
-        display_date: startDate ? new Date(startDate + 'T00:00:00').toLocaleDateString('pt-BR') : 'A definir',
+        display_date: parsedDisplayDate,
         start_time: startTime,
         end_time: endTime || undefined,
         is_free: isFree,
-        price: isFree ? 0 : price,
-        price_min: priceMin,
-        price_max: priceMax,
+        price: isFree ? 0 : validPrice,
+        price_min: validPriceMin,
+        price_max: validPriceMax,
         is_price_on_request: isPriceOnRequest,
         price_text: isFree
           ? 'Gratuito'
           : isPriceOnRequest
           ? 'A consultar'
-          : priceMin && priceMax
-          ? `R$ ${priceMin} a R$ ${priceMax}`
-          : price
-          ? `R$ ${price.toFixed(2)}`
+          : validPriceMin !== undefined && validPriceMax !== undefined
+          ? `R$ ${validPriceMin} a R$ ${validPriceMax}`
+          : validPrice !== undefined
+          ? `R$ ${validPrice.toFixed(2)}`
           : 'A consultar',
         ticket_url: ticketUrl.trim() || undefined,
         organizer: organizer.trim(),
@@ -665,9 +686,11 @@ export const CreateEventPage: React.FC = () => {
                       min="0"
                       value={price ?? ''}
                       onChange={(e) => {
-                        const val = e.target.value ? parseFloat(e.target.value) : undefined;
-                        setPrice(val);
-                        setPriceMin(val);
+                        const raw = e.target.value;
+                        const parsed = raw ? parseFloat(raw) : undefined;
+                        const safeVal = parsed !== undefined && Number.isFinite(parsed) ? parsed : undefined;
+                        setPrice(safeVal);
+                        setPriceMin(safeVal);
                       }}
                       placeholder="Ex: 20.00"
                       className="w-full p-3 bg-gray-50 border border-gray-200 rounded-2xl text-xs sm:text-sm focus:outline-none focus:border-[#DE1F2A]"
@@ -683,7 +706,11 @@ export const CreateEventPage: React.FC = () => {
                       step="1"
                       min="0"
                       value={priceMax ?? ''}
-                      onChange={(e) => setPriceMax(e.target.value ? parseFloat(e.target.value) : undefined)}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const parsed = raw ? parseFloat(raw) : undefined;
+                        setPriceMax(parsed !== undefined && Number.isFinite(parsed) ? parsed : undefined);
+                      }}
                       placeholder="Ex: 60.00"
                       className="w-full p-3 bg-gray-50 border border-gray-200 rounded-2xl text-xs sm:text-sm focus:outline-none focus:border-[#DE1F2A]"
                     />
@@ -822,7 +849,11 @@ export const CreateEventPage: React.FC = () => {
                 <div>
                   <span className="text-gray-400 block font-medium">Entrada:</span>
                   <span className="font-semibold text-gray-800">
-                    {isFree ? 'Gratuita' : price ? `R$ ${price.toFixed(2)}` : 'A consultar'}
+                    {isFree
+                      ? 'Gratuita'
+                      : price !== undefined && Number.isFinite(price)
+                      ? `R$ ${price.toFixed(2)}`
+                      : 'A consultar'}
                   </span>
                 </div>
 
@@ -878,7 +909,7 @@ export const CreateEventPage: React.FC = () => {
             <button
               type="button"
               onClick={() => handleSubmit()}
-              disabled={isSubmitting}
+              disabled={isSubmitting || isUploadingImages}
               className="px-7 py-3 rounded-xl bg-[#DE1F2A] hover:bg-[#C51620] text-white font-bold transition shadow-md active:scale-95 disabled:opacity-50 flex items-center gap-2"
             >
               {isSubmitting ? (
@@ -924,7 +955,7 @@ export const CreateEventPage: React.FC = () => {
           <button
             type="button"
             onClick={() => handleSubmit()}
-            disabled={isSubmitting}
+            disabled={isSubmitting || isUploadingImages}
             className="flex-1 min-h-[44px] py-2.5 px-4 rounded-xl bg-[#DE1F2A] active:bg-[#C51620] text-white font-bold text-xs flex items-center justify-center gap-2 transition shadow-sm active:scale-98 disabled:opacity-50"
           >
             {isSubmitting ? 'Enviando...' : 'Enviar para Revisão'}

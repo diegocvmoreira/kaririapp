@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { placesApi } from '../services/api/places';
@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 
 export const MyContributionsPage: React.FC = () => {
-  const { user, isAuthenticated, isEmailVerified, isLoading: authLoading } = useAuth();
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
   const navigate = useNavigate();
 
   const [activeTab, setActiveTab] = useState<'all' | 'places' | 'events'>('all');
@@ -31,6 +31,7 @@ export const MyContributionsPage: React.FC = () => {
   const [events, setEvents] = useState<EventItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const fetchSeqRef = useRef(0);
 
   useEffect(() => {
     setPageMeta({
@@ -46,8 +47,9 @@ export const MyContributionsPage: React.FC = () => {
     }
   }, [authLoading, isAuthenticated, navigate]);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     if (authLoading || !isAuthenticated) return;
+    const seq = ++fetchSeqRef.current;
     setIsLoading(true);
     setErrorMessage(null);
     try {
@@ -56,9 +58,11 @@ export const MyContributionsPage: React.FC = () => {
         placesApi.getMyContributions(),
         eventsApi.getMyContributions(),
       ]);
+      if (seq !== fetchSeqRef.current) return;
       setPlaces(placesList);
       setEvents(eventsList);
     } catch (err: unknown) {
+      if (seq !== fetchSeqRef.current) return;
       if (err instanceof ApiError && err.status === 403) {
         setErrorMessage('Acesso restrito: Confirme seu endereço de e-mail para acompanhar suas contribuições.');
       } else {
@@ -66,13 +70,15 @@ export const MyContributionsPage: React.FC = () => {
         setErrorMessage(msg);
       }
     } finally {
-      setIsLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setIsLoading(false);
+      }
     }
-  };
+  }, [authLoading, isAuthenticated]);
 
   useEffect(() => {
     loadData();
-  }, [authLoading, isAuthenticated]);
+  }, [loadData]);
 
   const getStatusBadge = (status?: EntityStatus) => {
     switch (status) {
@@ -129,13 +135,28 @@ export const MyContributionsPage: React.FC = () => {
     return true;
   });
 
+  const visibleItemsCount =
+    activeTab === 'places'
+      ? filteredPlaces.length
+      : activeTab === 'events'
+      ? filteredEvents.length
+      : filteredPlaces.length + filteredEvents.length;
+
+  const handleBack = () => {
+    if (window.history.length > 2) {
+      navigate(-1);
+    } else {
+      navigate('/perfil');
+    }
+  };
+
   return (
     <div className="max-w-4xl mx-auto px-4 py-6 sm:py-10 space-y-6">
       {/* Top navigation */}
       <div className="flex items-center justify-between">
         <button
           type="button"
-          onClick={() => navigate(-1)}
+          onClick={handleBack}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-gray-900 transition"
         >
           <ArrowLeft className="w-4 h-4" />
@@ -358,10 +379,16 @@ export const MyContributionsPage: React.FC = () => {
             </div>
           ))}
 
-        {filteredPlaces.length === 0 && filteredEvents.length === 0 && !isLoading && (
+        {visibleItemsCount === 0 && !isLoading && (
           <div className="text-center py-12 bg-white rounded-3xl border border-gray-100 p-8 space-y-3">
             <Sparkles className="w-10 h-10 text-gray-300 mx-auto" />
-            <h3 className="font-bold text-gray-800 text-sm">Nenhuma contribuição encontrada</h3>
+            <h3 className="font-bold text-gray-800 text-sm">
+              {activeTab === 'places'
+                ? 'Nenhum local encontrado'
+                : activeTab === 'events'
+                ? 'Nenhum evento encontrado'
+                : 'Nenhuma contribuição encontrada'}
+            </h3>
             <p className="text-xs text-gray-500 max-w-sm mx-auto">
               Contribua com o catálogo do Cariri cadastrando um novo local ou evento para a comunidade.
             </p>

@@ -1,12 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { Place, EventItem } from '../types';
-import { placesApi } from '../services/api/places';
-import { eventsApi } from '../services/api/events';
+import { favoritesApi } from '../services/api/favorites';
 import { useFavorites } from '../context/FavoritesContext';
 import { PlaceCard } from '../components/cards/PlaceCard';
 import { EventCard } from '../components/cards/EventCard';
 import { EmptyState } from '../components/common/EmptyState';
 import { LoadingState } from '../components/common/LoadingState';
+import { ErrorState } from '../components/common/ErrorState';
+import { ApiDiagnosticReport } from '../services/api/diagnostics';
+import { ApiError } from '../services/api/config';
 import { setPageMeta } from '../utils/seo';
 import { Heart, Calendar, Building2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -15,11 +17,14 @@ import { EmailVerificationBanner } from '../components/common/EmailVerificationB
 
 export const FavoritesPage: React.FC = () => {
   const navigate = useNavigate();
+  const { user, isAuthenticated } = useAuth();
   const { favoriteIds, favoriteEventIds } = useFavorites();
   const [activeTab, setActiveTab] = useState<'places' | 'events'>('places');
-  const [favoritePlaces, setFavoritePlaces] = useState<Place[]>([]);
-  const [favoriteEvents, setFavoriteEvents] = useState<EventItem[]>([]);
+  const [loadedPlaces, setLoadedPlaces] = useState<Place[]>([]);
+  const [loadedEvents, setLoadedEvents] = useState<EventItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [diagnostic, setDiagnostic] = useState<ApiDiagnosticReport | undefined>();
 
   useEffect(() => {
     setPageMeta({
@@ -28,23 +33,47 @@ export const FavoritesPage: React.FC = () => {
     });
   }, []);
 
-  useEffect(() => {
+  const loadFavorites = useCallback(async () => {
     setIsLoading(true);
-    Promise.allSettled([
-      placesApi.getAll(),
-      eventsApi.getAll(),
-    ]).then(([placesRes, eventsRes]) => {
-      if (placesRes.status === 'fulfilled') {
-        const favPlaces = placesRes.value.filter((p) => favoriteIds.includes(p.id));
-        setFavoritePlaces(favPlaces);
+    setErrorMessage(null);
+    setDiagnostic(undefined);
+
+    try {
+      const [placesData, eventsData] = await Promise.all([
+        favoritesApi.getFavorites(),
+        favoritesApi.getFavoriteEvents(),
+      ]);
+      setLoadedPlaces(placesData);
+      setLoadedEvents(eventsData);
+    } catch (err: unknown) {
+      if (err instanceof ApiError) {
+        setErrorMessage(err.userFriendlyMessage);
+        setDiagnostic(err.diagnostic);
+      } else if (err && typeof err === 'object' && 'userFriendlyMessage' in err) {
+        setErrorMessage((err as { userFriendlyMessage: string }).userFriendlyMessage);
+        setDiagnostic((err as { diagnostic?: ApiDiagnosticReport }).diagnostic);
+      } else {
+        setErrorMessage('Não foi possível carregar seus itens salvos.');
       }
-      if (eventsRes.status === 'fulfilled') {
-        const favEvents = eventsRes.value.filter((e) => favoriteEventIds.includes(e.id));
-        setFavoriteEvents(favEvents);
-      }
+    } finally {
       setIsLoading(false);
-    });
-  }, [favoriteIds, favoriteEventIds]);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadFavorites();
+  }, [loadFavorites, isAuthenticated, user?.id]);
+
+  // Reflete remoções imediatas feitas pelo botão de favorito na própria tela
+  const favoritePlaces = useMemo(
+    () => loadedPlaces.filter((p) => favoriteIds.includes(p.id)),
+    [loadedPlaces, favoriteIds]
+  );
+
+  const favoriteEvents = useMemo(
+    () => loadedEvents.filter((e) => favoriteEventIds.includes(e.id)),
+    [loadedEvents, favoriteEventIds]
+  );
 
   const totalCount = favoritePlaces.length + favoriteEvents.length;
 
@@ -102,6 +131,13 @@ export const FavoritesPage: React.FC = () => {
 
       {isLoading ? (
         <LoadingState count={3} />
+      ) : errorMessage ? (
+        <ErrorState
+          title="Erro ao carregar salvos"
+          message={errorMessage}
+          diagnostic={diagnostic}
+          onRetry={loadFavorites}
+        />
       ) : activeTab === 'places' ? (
         favoritePlaces.length === 0 ? (
           <EmptyState

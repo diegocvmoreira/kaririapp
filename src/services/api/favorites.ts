@@ -8,8 +8,8 @@ import { Place, EventItem } from '../../types';
 import { mockPlaces } from '../../mocks/mockPlaces';
 import { mockEvents } from '../../mocks/mockEvents';
 import { placesApi } from './places';
-import { eventsApi } from './events';
-import { formatOpeningHours } from './mappers/placeMapper';
+import { eventsApi, adaptEvent } from './events';
+import { mapApiPlaceToPlace, ApiPlaceRaw } from './mappers/placeMapper';
 
 const FAVORITES_STORAGE_KEY = 'kariri_favorite_place_ids';
 const FAVORITES_EVENTS_STORAGE_KEY = 'kariri_favorite_event_ids';
@@ -21,86 +21,12 @@ interface FavoriteRecord {
   event_id?: number | null;
   created_at?: string;
   updated_at?: string;
-  place?: ApiPlace;
-  event?: ApiEvent;
+  place?: ApiPlaceRaw;
+  event?: Record<string, unknown>;
 }
 
 interface FavoriteListResponse {
   data?: FavoriteRecord[];
-}
-
-interface ApiPlace {
-  id: number;
-  owner_id?: number | null;
-  city_id?: number | null;
-  category_id?: number | null;
-  name?: string | null;
-  slug?: string | null;
-  short_description?: string | null;
-  description?: string | null;
-  address?: string | null;
-  neighborhood?: string | null;
-  zipcode?: string | null;
-  latitude?: number | string | null;
-  longitude?: number | string | null;
-  phone?: string | null;
-  whatsapp?: string | null;
-  website?: string | null;
-  instagram?: string | null;
-  facebook?: string | null;
-  opening_hours?: string | Record<string, unknown> | null;
-  price_level?: number | null;
-  rating?: number | string | null;
-  reviews_count?: number | null;
-  featured?: boolean | number | null;
-  verified?: boolean | number | null;
-  status?: string | null;
-  city?: {
-    id?: number;
-    name?: string | null;
-    slug?: string | null;
-  } | null;
-  category?: {
-    id?: number;
-    name?: string | null;
-    slug?: string | null;
-  } | null;
-}
-
-interface ApiEvent {
-  id: number;
-  place_id?: number | null;
-  city_id?: number | null;
-  category_id?: number | null;
-  title?: string | null;
-  slug?: string | null;
-  description?: string | null;
-  image?: string | null;
-  cover_image?: string | null;
-  start_date?: string | null;
-  end_date?: string | null;
-  start_time?: string | null;
-  end_time?: string | null;
-  location_name?: string | null;
-  ticket_url?: string | null;
-  price?: number | string | null;
-  featured?: boolean | number | null;
-  status?: string | null;
-  city?: {
-    id?: number;
-    name?: string | null;
-    slug?: string | null;
-  } | null;
-  category?: {
-    id?: number;
-    name?: string | null;
-    slug?: string | null;
-  } | null;
-  place?: {
-    id?: number;
-    name?: string | null;
-    address?: string | null;
-  } | null;
 }
 
 function getAuthToken(): string | null {
@@ -158,107 +84,6 @@ function extractFavoriteRecords(
   return Array.isArray(response?.data) ? response.data : [];
 }
 
-function toNumber(
-  value: number | string | null | undefined,
-  fallback = 0
-): number {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-function toBoolean(
-  value: boolean | number | null | undefined
-): boolean {
-  return value === true || value === 1;
-}
-
-function mapApiPlaceToPlace(place: ApiPlace): Place {
-  const cityName = place.city?.name || '';
-  const citySlug = place.city?.slug || '';
-  const categoryName = place.category?.name || '';
-  const categorySlug = place.category?.slug || '';
-
-  return {
-    id: place.id,
-    owner_id: place.owner_id ?? null,
-    name: place.name || '',
-    slug: place.slug || '',
-    short_description: place.short_description || '',
-    description: place.description || '',
-    category_id: place.category_id || 0,
-    category_name: categoryName,
-    category_slug: categorySlug,
-    city_id: place.city_id || 0,
-    city_name: cityName,
-    city_slug: citySlug,
-    neighborhood: place.neighborhood || '',
-    address: place.address || '',
-    zipcode: place.zipcode || '',
-    latitude: toNumber(place.latitude),
-    longitude: toNumber(place.longitude),
-    cover_image: '',
-    images: [],
-    rating: toNumber(place.rating),
-    reviews_count: place.reviews_count || 0,
-    price_level: Math.min(
-      4,
-      Math.max(1, place.price_level || 1)
-    ) as 1 | 2 | 3 | 4,
-    is_featured: toBoolean(place.featured),
-    verified: toBoolean(place.verified),
-    is_open_now: false,
-    opening_hours: formatOpeningHours(place.opening_hours),
-    phone: place.phone || undefined,
-    whatsapp: place.whatsapp || undefined,
-    instagram: place.instagram || undefined,
-    facebook: place.facebook || undefined,
-    website: place.website || undefined,
-    status: place.status as Place['status'],
-    tags: [],
-  };
-}
-
-function mapApiEventToEvent(event: ApiEvent): EventItem {
-  const price = event.price === null || event.price === undefined
-    ? undefined
-    : toNumber(event.price);
-
-  const isFree = price === undefined || price === 0;
-  const cityName = event.city?.name || '';
-  const citySlug = event.city?.slug || '';
-  const categoryName = event.category?.name || '';
-
-  return {
-    id: event.id,
-    place_id: event.place_id ?? event.place?.id ?? null,
-    city_id: event.city_id ?? undefined,
-    category_id: event.category_id ?? undefined,
-    title: event.title || '',
-    slug: event.slug || '',
-    description: event.description || '',
-    cover_image: event.cover_image || event.image || '',
-    start_date: event.start_date || '',
-    end_date: event.end_date || undefined,
-    display_date: event.start_date || '',
-    start_time: event.start_time || '',
-    end_time: event.end_time || undefined,
-    place_name: event.place?.name || event.location_name || '',
-    city_name: cityName,
-    city_slug: citySlug,
-    address: event.place?.address || '',
-    price_text: isFree
-      ? 'Gratuito'
-      : `R$ ${price!.toFixed(2).replace('.', ',')}`,
-    price,
-    is_free: isFree,
-    ticket_url: event.ticket_url || undefined,
-    organizer: undefined,
-    category: categoryName,
-    is_featured: toBoolean(event.featured),
-    status: event.status as EventItem['status'],
-  };
-}
-
 async function getFavoriteRecords(): Promise<FavoriteRecord[]> {
   const token = getAuthToken();
   if (!token) {
@@ -272,19 +97,16 @@ async function getFavoriteRecords(): Promise<FavoriteRecord[]> {
 
     return extractFavoriteRecords(response);
   } catch (err: unknown) {
-    if (err instanceof ApiError && err.status === 401) {
-      return [];
-    }
     if (
-      err &&
-      typeof err === 'object' &&
-      'status' in err &&
-      (err as { status: number }).status === 401
+      (err instanceof ApiError && err.status === 401) ||
+      (err &&
+        typeof err === 'object' &&
+        'status' in err &&
+        (err as { status: number }).status === 401)
     ) {
       return [];
     }
-    console.warn('Erro ao obter registros de favoritos da API:', err);
-    return [];
+    throw err;
   }
 }
 
@@ -293,15 +115,11 @@ async function findPlaceFavoriteId(
 ): Promise<number | null> {
   const token = getAuthToken();
   if (!token) return null;
-  try {
-    const records = await getFavoriteRecords();
-    const favorite = records.find(
-      (record) => Number(record.place_id) === placeId
-    );
-    return favorite?.id ?? null;
-  } catch {
-    return null;
-  }
+  const records = await getFavoriteRecords();
+  const favorite = records.find(
+    (record) => Number(record.place_id) === placeId
+  );
+  return favorite?.id ?? null;
 }
 
 async function findEventFavoriteId(
@@ -309,15 +127,11 @@ async function findEventFavoriteId(
 ): Promise<number | null> {
   const token = getAuthToken();
   if (!token) return null;
-  try {
-    const records = await getFavoriteRecords();
-    const favorite = records.find(
-      (record) => Number(record.event_id) === eventId
-    );
-    return favorite?.id ?? null;
-  } catch {
-    return null;
-  }
+  const records = await getFavoriteRecords();
+  const favorite = records.find(
+    (record) => Number(record.event_id) === eventId
+  );
+  return favorite?.id ?? null;
 }
 
 export const favoritesApi = {
@@ -342,50 +156,49 @@ export const favoritesApi = {
     if (!token) {
       const ids = getStoredFavoriteIds();
       if (ids.length === 0) return [];
-      try {
-        const allPlaces = await placesApi.getAll();
-        return allPlaces.filter((p) => ids.includes(p.id));
-      } catch {
-        throw new ApiError(0, 'Não foi possível carregar seus favoritos.', { source: 'places' }, '/favorites');
-      }
-    }
-
-    try {
-      const records = await getFavoriteRecords();
-      if (records.length > 0) {
-        const apiPlaces = records
-          .filter((record) => record.place)
-          .map((record) => mapApiPlaceToPlace(record.place!));
-
-        const placeIds = apiPlaces.map((p) => p.id);
-        if (placeIds.length > 0) {
-          saveStoredFavoriteIds(placeIds);
-        }
-        return apiPlaces;
-      }
-
-      // Se a API não tiver registros, verifica os IDs salvos localmente
-      const ids = getStoredFavoriteIds();
-      if (ids.length === 0) return [];
       const allPlaces = await placesApi.getAll();
       return allPlaces.filter((p) => ids.includes(p.id));
-    } catch {
-      throw new ApiError(0, 'Não foi possível carregar seus favoritos.', { source: 'places' }, '/favorites');
     }
+
+    const records = await getFavoriteRecords();
+    const embeddedPlaces = records
+      .filter((record) => record.place)
+      .map((record) => mapApiPlaceToPlace(record.place!));
+
+    const missingPlaceIds = records
+      .filter((record) => record.place_id && !record.place)
+      .map((record) => Number(record.place_id));
+
+    let apiPlaces = embeddedPlaces;
+    if (missingPlaceIds.length > 0) {
+      const allPlaces = await placesApi.getAll();
+      const extraPlaces = allPlaces.filter(
+        (p) =>
+          missingPlaceIds.includes(p.id) &&
+          !apiPlaces.some((existing) => existing.id === p.id)
+      );
+      apiPlaces = [...apiPlaces, ...extraPlaces];
+    }
+
+    saveStoredFavoriteIds(apiPlaces.map((p) => p.id));
+    return apiPlaces;
   },
 
   async addFavorite(placeId: number): Promise<boolean> {
-    const ids = getStoredFavoriteIds();
-    if (!ids.includes(placeId)) {
-      saveStoredFavoriteIds([...ids, placeId]);
-    }
-
     if (USE_MOCK_DATA) {
+      const ids = getStoredFavoriteIds();
+      if (!ids.includes(placeId)) {
+        saveStoredFavoriteIds([...ids, placeId]);
+      }
       return simulateNetworkDelay(true, 50);
     }
 
     const token = getAuthToken();
     if (!token) {
+      const ids = getStoredFavoriteIds();
+      if (!ids.includes(placeId)) {
+        saveStoredFavoriteIds([...ids, placeId]);
+      }
       return true;
     }
 
@@ -396,47 +209,44 @@ export const favoritesApi = {
           place_id: placeId,
         }),
       });
+      const ids = getStoredFavoriteIds();
+      if (!ids.includes(placeId)) {
+        saveStoredFavoriteIds([...ids, placeId]);
+      }
       return true;
     } catch (err: unknown) {
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-        return true;
-      }
       console.warn('Erro ao sincronizar adição de favorito na API:', err);
-      return true;
+      return false;
     }
   },
 
   async removeFavorite(placeId: number): Promise<boolean> {
-    const ids = getStoredFavoriteIds().filter(
-      (id) => id !== placeId
-    );
-    saveStoredFavoriteIds(ids);
-
     if (USE_MOCK_DATA) {
+      const ids = getStoredFavoriteIds().filter((id) => id !== placeId);
+      saveStoredFavoriteIds(ids);
       return simulateNetworkDelay(true, 50);
     }
 
     const token = getAuthToken();
     if (!token) {
+      const ids = getStoredFavoriteIds().filter((id) => id !== placeId);
+      saveStoredFavoriteIds(ids);
       return true;
     }
 
     try {
       const favoriteId = await findPlaceFavoriteId(placeId);
-      if (!favoriteId) {
-        return false;
+      if (favoriteId) {
+        await apiClient(`/favorites/${favoriteId}`, {
+          method: 'DELETE',
+        });
       }
-
-      await apiClient(`/favorites/${favoriteId}`, {
-        method: 'DELETE',
-      });
+      const ids = getStoredFavoriteIds().filter((id) => id !== placeId);
+      saveStoredFavoriteIds(ids);
       return true;
     } catch (err: unknown) {
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-        return true;
-      }
       console.warn('Erro ao sincronizar remoção de favorito na API:', err);
-      return true;
+      return false;
     }
   },
 
@@ -478,49 +288,49 @@ export const favoritesApi = {
     if (!token) {
       const ids = getStoredFavoriteEventIds();
       if (ids.length === 0) return [];
-      try {
-        const allEvents = await eventsApi.getAll();
-        return allEvents.filter((e) => ids.includes(e.id));
-      } catch {
-        throw new ApiError(0, 'Não foi possível carregar seus eventos favoritos.', { source: 'events' }, '/favorites');
-      }
-    }
-
-    try {
-      const records = await getFavoriteRecords();
-      if (records.length > 0) {
-        const apiEvents = records
-          .filter((record) => record.event)
-          .map((record) => mapApiEventToEvent(record.event!));
-
-        const eventIds = apiEvents.map((e) => e.id);
-        if (eventIds.length > 0) {
-          saveStoredFavoriteEventIds(eventIds);
-        }
-        return apiEvents;
-      }
-
-      const ids = getStoredFavoriteEventIds();
-      if (ids.length === 0) return [];
       const allEvents = await eventsApi.getAll();
       return allEvents.filter((e) => ids.includes(e.id));
-    } catch {
-      throw new ApiError(0, 'Não foi possível carregar seus eventos favoritos.', { source: 'events' }, '/favorites');
     }
+
+    const records = await getFavoriteRecords();
+    const embeddedEvents = records
+      .filter((record) => record.event)
+      .map((record) => adaptEvent(record.event!));
+
+    const missingEventIds = records
+      .filter((record) => record.event_id && !record.event)
+      .map((record) => Number(record.event_id));
+
+    let apiEvents = embeddedEvents;
+    if (missingEventIds.length > 0) {
+      const allEvents = await eventsApi.getAll();
+      const extraEvents = allEvents.filter(
+        (e) =>
+          missingEventIds.includes(e.id) &&
+          !apiEvents.some((existing) => existing.id === e.id)
+      );
+      apiEvents = [...apiEvents, ...extraEvents];
+    }
+
+    saveStoredFavoriteEventIds(apiEvents.map((e) => e.id));
+    return apiEvents;
   },
 
   async addFavoriteEvent(eventId: number): Promise<boolean> {
-    const ids = getStoredFavoriteEventIds();
-    if (!ids.includes(eventId)) {
-      saveStoredFavoriteEventIds([...ids, eventId]);
-    }
-
     if (USE_MOCK_DATA) {
+      const ids = getStoredFavoriteEventIds();
+      if (!ids.includes(eventId)) {
+        saveStoredFavoriteEventIds([...ids, eventId]);
+      }
       return simulateNetworkDelay(true, 50);
     }
 
     const token = getAuthToken();
     if (!token) {
+      const ids = getStoredFavoriteEventIds();
+      if (!ids.includes(eventId)) {
+        saveStoredFavoriteEventIds([...ids, eventId]);
+      }
       return true;
     }
 
@@ -531,47 +341,44 @@ export const favoritesApi = {
           event_id: eventId,
         }),
       });
+      const ids = getStoredFavoriteEventIds();
+      if (!ids.includes(eventId)) {
+        saveStoredFavoriteEventIds([...ids, eventId]);
+      }
       return true;
     } catch (err: unknown) {
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-        return true;
-      }
       console.warn('Erro ao sincronizar adição de evento favorito na API:', err);
-      return true;
+      return false;
     }
   },
 
   async removeFavoriteEvent(eventId: number): Promise<boolean> {
-    const ids = getStoredFavoriteEventIds().filter(
-      (id) => id !== eventId
-    );
-    saveStoredFavoriteEventIds(ids);
-
     if (USE_MOCK_DATA) {
+      const ids = getStoredFavoriteEventIds().filter((id) => id !== eventId);
+      saveStoredFavoriteEventIds(ids);
       return simulateNetworkDelay(true, 50);
     }
 
     const token = getAuthToken();
     if (!token) {
+      const ids = getStoredFavoriteEventIds().filter((id) => id !== eventId);
+      saveStoredFavoriteEventIds(ids);
       return true;
     }
 
     try {
       const favoriteId = await findEventFavoriteId(eventId);
-      if (!favoriteId) {
-        return false;
+      if (favoriteId) {
+        await apiClient(`/favorites/${favoriteId}`, {
+          method: 'DELETE',
+        });
       }
-
-      await apiClient(`/favorites/${favoriteId}`, {
-        method: 'DELETE',
-      });
+      const ids = getStoredFavoriteEventIds().filter((id) => id !== eventId);
+      saveStoredFavoriteEventIds(ids);
       return true;
     } catch (err: unknown) {
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-        return true;
-      }
       console.warn('Erro ao sincronizar remoção de evento favorito na API:', err);
-      return true;
+      return false;
     }
   },
 };

@@ -10,7 +10,7 @@ export interface User {
   id: number;
   name: string;
   email: string;
-  avatar?: string;
+  avatar?: string | null;
   role: UserRole;
   status?: UserStatus;
   city_preference?: string;

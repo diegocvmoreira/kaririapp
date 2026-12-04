@@ -42,16 +42,23 @@ export const CitySelectorInput: React.FC<CitySelectorInputProps> = ({
 
   // Carrega cidade selecionada se ID for fornecido
   useEffect(() => {
-    if (selectedCityId) {
-      citiesApi.getAll().then((all) => {
+    if (!selectedCityId) return;
+    let cancelled = false;
+    citiesApi
+      .getAll()
+      .then((all) => {
+        if (cancelled) return;
         const found = all.find((c) => c.id === selectedCityId);
         if (found) {
           setSelectedCity(found);
           const formatted = `${found.name} (${found.state}) - ${found.country || 'Brasil'}`;
           setInputValue(formatted);
         }
-      });
-    }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [selectedCityId]);
 
   // Efeito de busca com debounce

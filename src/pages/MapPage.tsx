@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { Place, Category } from '../types';
 import { placesApi } from '../services/api/places';
 import { categoriesApi } from '../services/api/categories';
@@ -25,6 +25,7 @@ export const MapPage: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [diagnostic, setDiagnostic] = useState<ApiDiagnosticReport | undefined>();
   const [showAddressFallbackDrawer, setShowAddressFallbackDrawer] = useState(false);
+  const fetchSeqRef = useRef(0);
 
   useEffect(() => {
     setPageMeta({
@@ -46,6 +47,7 @@ export const MapPage: React.FC = () => {
   }, []);
 
   const loadPlaces = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setIsLoading(true);
     setErrorMessage(null);
     setDiagnostic(undefined);
@@ -55,8 +57,10 @@ export const MapPage: React.FC = () => {
         city_slug: city,
         category_slug: selectedCategorySlug,
       });
+      if (seq !== fetchSeqRef.current) return;
       setPlaces(data);
     } catch (err: unknown) {
+      if (seq !== fetchSeqRef.current) return;
       if (err instanceof ApiError) {
         setErrorMessage(err.userFriendlyMessage);
         setDiagnostic(err.diagnostic);
@@ -67,24 +71,16 @@ export const MapPage: React.FC = () => {
         setErrorMessage('Falha ao carregar os locais no mapa.');
       }
     } finally {
-      setIsLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setIsLoading(false);
+      }
     }
   }, [selectedCitySlug, selectedCategorySlug]);
 
   useEffect(() => {
+    setSelectedPlace(null);
     loadPlaces();
   }, [loadPlaces]);
-
-  // Filtra locais válidos com coordenadas para o mapa
-  const validPlaces = useMemo(() => {
-    return places.filter(
-      (place) =>
-        typeof place.latitude === 'number' &&
-        typeof place.longitude === 'number' &&
-        Number.isFinite(place.latitude) &&
-        Number.isFinite(place.longitude)
-    );
-  }, [places]);
 
   // Identifica locais com coordenadas ausentes (em revisão)
   const placesWithoutCoords = useMemo(() => {

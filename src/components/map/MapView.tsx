@@ -100,6 +100,11 @@ export const MapView: React.FC<MapViewProps> = ({
     if (validPlaces.length > 0 && !selectedPlaceId) {
       map.fitBounds(group.getBounds().pad(0.15));
     }
+
+    if (activePlace && !places.some((p) => p.id === activePlace.id)) {
+      setActivePlace(null);
+      if (onPlaceSelect) onPlaceSelect(null);
+    }
   }, [places, onPlaceSelect]);
 
   // Sync selectedPlaceId prop
@@ -162,13 +167,23 @@ export const MapView: React.FC<MapViewProps> = ({
 
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!map || !userCoords) return;
+    if (!map) return;
+
+    if (!userCoords) {
+      if (userMarkerRef.current) {
+        userMarkerRef.current.remove();
+        userMarkerRef.current = null;
+      }
+      return;
+    }
 
     if (!userMarkerRef.current) {
       const userIcon = mapService.createUserLocationIcon();
       const marker = L.marker([userCoords.latitude, userCoords.longitude], { icon: userIcon }).addTo(map);
       marker.bindPopup('Sua localização aproximada no Cariri');
       userMarkerRef.current = marker;
+    } else {
+      userMarkerRef.current.setLatLng([userCoords.latitude, userCoords.longitude]);
     }
   }, [userCoords]);
 

@@ -23,8 +23,13 @@ export const Header: React.FC = () => {
   const [isCityDropdownOpen, setIsCityDropdownOpen] = useState(false);
   const [isContributeOpen, setIsContributeOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [avatarImgError, setAvatarImgError] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    setAvatarImgError(false);
+  }, [user?.avatar]);
 
   const cityDropdownRef = useRef<HTMLDivElement>(null);
   const contributeDropdownRef = useRef<HTMLDivElement>(null);
@@ -274,13 +279,23 @@ export const Header: React.FC = () => {
               title="Meu Perfil"
               aria-label={`Meu perfil: ${user.name}`}
             >
-              <img
-                src={user.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80'}
-                alt={user.name}
-                className="w-8 h-8 rounded-full object-cover ring-2 ring-[#DE1F2A]/20 group-hover:ring-[#DE1F2A]"
-              />
+              {user.avatar && !avatarImgError ? (
+                <img
+                  src={user.avatar}
+                  alt={user.name}
+                  onError={() => setAvatarImgError(true)}
+                  className="w-8 h-8 rounded-full object-cover ring-2 ring-[#DE1F2A]/20 group-hover:ring-[#DE1F2A]"
+                />
+              ) : (
+                <div
+                  className="w-8 h-8 rounded-full bg-[#FDE8E9] text-[#DE1F2A] flex items-center justify-center font-bold text-xs ring-2 ring-[#DE1F2A]/20 group-hover:ring-[#DE1F2A]"
+                  aria-hidden="true"
+                >
+                  {(user.name || user.email || '?').trim().charAt(0).toUpperCase() || '?'}
+                </div>
+              )}
               <span className="hidden sm:inline text-xs font-bold text-gray-700 group-hover:text-gray-900">
-                {user.name.split(' ')[0]}
+                {(user.name || user.email || 'Perfil').split(' ')[0]}
               </span>
             </Link>
           ) : (

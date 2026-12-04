@@ -417,13 +417,19 @@ export const authApi = {
         method: 'PUT',
         body: JSON.stringify(updates),
       });
-    } catch {
+    } catch (err: unknown) {
+      if (!(err instanceof ApiError) || ![404, 405].includes(err.status)) {
+        throw err;
+      }
       try {
         response = await apiClient<unknown>('/me', {
           method: 'PATCH',
           body: JSON.stringify(updates),
         });
-      } catch {
+      } catch (patchErr: unknown) {
+        if (!(patchErr instanceof ApiError) || ![404, 405].includes(patchErr.status)) {
+          throw patchErr;
+        }
         response = await apiClient<unknown>('/user', {
           method: 'PUT',
           body: JSON.stringify(updates),

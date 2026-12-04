@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
+import { useParams } from 'react-router-dom';
 import { Place, Category } from '../types';
 import { placesApi } from '../services/api/places';
 import { categoriesApi } from '../services/api/categories';
@@ -15,7 +15,6 @@ import { setPageMeta } from '../utils/seo';
 
 export const CategoryDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
-  const navigate = useNavigate();
   const { selectedCitySlug } = useCity();
 
   const [category, setCategory] = useState<Category | null>(null);
@@ -25,48 +24,61 @@ export const CategoryDetailPage: React.FC = () => {
   const [hasError, setHasError] = useState(false);
   const [errorMessage, setErrorMessage] = useState('Categoria não encontrada.');
   const [diagnostic, setDiagnostic] = useState<ApiDiagnosticReport | undefined>();
+  const fetchSeqRef = useRef(0);
 
-  useEffect(() => {
+  const loadCategory = useCallback(async () => {
     if (!slug) return;
+    const seq = ++fetchSeqRef.current;
     setIsLoading(true);
     setHasError(false);
     setDiagnostic(undefined);
     setSelectedSubcat(null);
 
-    Promise.all([
-      categoriesApi.getBySlug(slug),
-      placesApi.getAll({
-        category_slug: slug,
-        city_slug: selectedCitySlug === 'all' ? undefined : selectedCitySlug,
-      }),
-    ])
-      .then(([catData, placesData]) => {
-        if (!catData) {
-          setHasError(true);
-          setErrorMessage('Categoria não encontrada no Kariri.app.');
-          return;
-        }
-        setCategory(catData);
-        setPlaces(placesData);
-        setPageMeta({
-          title: `${catData.name} no Cariri Cearense`,
-          description: catData.description,
-        });
-      })
-      .catch((err: unknown) => {
+    try {
+      const [catData, placesData] = await Promise.all([
+        categoriesApi.getBySlug(slug),
+        placesApi.getAll({
+          category_slug: slug,
+          city_slug: selectedCitySlug === 'all' ? undefined : selectedCitySlug,
+        }),
+      ]);
+
+      if (seq !== fetchSeqRef.current) return;
+
+      if (!catData) {
         setHasError(true);
-        if (err instanceof ApiError) {
-          setErrorMessage(err.userFriendlyMessage);
-          setDiagnostic(err.diagnostic);
-        } else if (err && typeof err === 'object' && 'userFriendlyMessage' in err) {
-          setErrorMessage((err as { userFriendlyMessage: string }).userFriendlyMessage);
-          setDiagnostic((err as { diagnostic?: ApiDiagnosticReport }).diagnostic);
-        } else {
-          setErrorMessage('Não foi possível conectar com o servidor da API.');
-        }
-      })
-      .finally(() => setIsLoading(false));
+        setErrorMessage('Categoria não encontrada no Kariri.app.');
+        return;
+      }
+
+      setCategory(catData);
+      setPlaces(placesData);
+      setPageMeta({
+        title: `${catData.name} no Cariri Cearense`,
+        description: catData.description,
+      });
+    } catch (err: unknown) {
+      if (seq !== fetchSeqRef.current) return;
+      setHasError(true);
+      if (err instanceof ApiError) {
+        setErrorMessage(err.userFriendlyMessage);
+        setDiagnostic(err.diagnostic);
+      } else if (err && typeof err === 'object' && 'userFriendlyMessage' in err) {
+        setErrorMessage((err as { userFriendlyMessage: string }).userFriendlyMessage);
+        setDiagnostic((err as { diagnostic?: ApiDiagnosticReport }).diagnostic);
+      } else {
+        setErrorMessage('Não foi possível conectar com o servidor da API.');
+      }
+    } finally {
+      if (seq === fetchSeqRef.current) {
+        setIsLoading(false);
+      }
+    }
   }, [slug, selectedCitySlug]);
+
+  useEffect(() => {
+    loadCategory();
+  }, [loadCategory]);
 
   if (isLoading) {
     return (
@@ -82,7 +94,7 @@ export const CategoryDetailPage: React.FC = () => {
         <ErrorState
           message={errorMessage}
           diagnostic={diagnostic}
-          onRetry={() => navigate('/explorar')}
+          onRetry={loadCategory}
         />
       </div>
     );

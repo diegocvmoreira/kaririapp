@@ -104,15 +104,52 @@ export const EventDetailPage: React.FC = () => {
     loadEvent(slug);
   }, [slug]);
 
+  // Garante que links externos de ingressos aceitem apenas HTTP/HTTPS
+  const getSafeHttpUrl = (rawUrl?: string): string | undefined => {
+    if (!rawUrl || !rawUrl.trim()) return undefined;
+    const trimmed = rawUrl.trim();
+    if (/^(javascript|data|vbscript|file):/i.test(trimmed)) return undefined;
+    try {
+      const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+      const parsed = new URL(candidate);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return undefined;
+      }
+      return parsed.href;
+    } catch {
+      return undefined;
+    }
+  };
+
   // Extrai nome do domínio para prévia transparente do link de compra
   const getDomainName = (rawUrl?: string): string => {
-    if (!rawUrl) return '';
+    const safeUrl = getSafeHttpUrl(rawUrl);
+    if (!safeUrl) return '';
     try {
-      const parsed = new URL(rawUrl.startsWith('http') ? rawUrl : `https://${rawUrl}`);
+      const parsed = new URL(safeUrl);
       return parsed.hostname.replace(/^www\./, '');
     } catch {
       return 'site oficial';
     }
+  };
+
+  const formatIcsDateTime = (
+    dateStr?: string,
+    timeStr?: string,
+    fallbackDate = '2026-11-01',
+    fallbackTime = '19:00'
+  ): string => {
+    const dateMatch = (dateStr || '').match(/(\d{4})-(\d{2})-(\d{2})/);
+    const cleanDate = dateMatch
+      ? `${dateMatch[1]}${dateMatch[2]}${dateMatch[3]}`
+      : fallbackDate.replace(/-/g, '');
+
+    const timeMatch = (timeStr || '').match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+    const cleanTime = timeMatch
+      ? `${timeMatch[1].padStart(2, '0')}${timeMatch[2]}${timeMatch[3] || '00'}`
+      : `${fallbackTime.replace(':', '')}00`;
+
+    return `${cleanDate}T${cleanTime}`;
   };
 
   // Classificação indicativa oficial brasileira
@@ -176,13 +213,13 @@ export const EventDetailPage: React.FC = () => {
     if (!event) return;
     setIsCalendarMenuOpen(false);
 
-    const startClean = (event.start_date || '2026-11-01').replace(/-/g, '');
-    const startTimeClean = (event.start_time || '19:00').replace(':', '') + '00';
-    const startIso = `${startClean}T${startTimeClean}`;
-
-    const endClean = (event.end_date || event.start_date || '2026-11-01').replace(/-/g, '');
-    const endTimeClean = (event.end_time || '23:00').replace(':', '') + '00';
-    const endIso = `${endClean}T${endTimeClean}`;
+    const startIso = formatIcsDateTime(event.start_date, event.start_time, '2026-11-01', '19:00');
+    const endIso = formatIcsDateTime(
+      event.end_date || event.start_date,
+      event.end_time,
+      '2026-11-01',
+      '23:00'
+    );
 
     analytics.track('add_to_calendar', {
       event_id: event.id,
@@ -251,7 +288,8 @@ export const EventDetailPage: React.FC = () => {
     );
   }
 
-  const ticketDomain = getDomainName(event.ticket_url);
+  const safeTicketUrl = getSafeHttpUrl(event.ticket_url);
+  const ticketDomain = getDomainName(safeTicketUrl);
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-4 space-y-6 pb-28 md:pb-12 animate-in fade-in duration-300">
@@ -447,7 +485,7 @@ export const EventDetailPage: React.FC = () => {
         </div>
 
         {/* Ticket CTA with transparent domain preview */}
-        {event.ticket_url ? (
+        {safeTicketUrl ? (
           <div className="space-y-2 pt-2 border-t border-gray-100">
             <div className="flex items-center justify-between text-xs text-gray-500 px-1">
               <span className="font-semibold text-gray-700 flex items-center gap-1.5">
@@ -460,7 +498,7 @@ export const EventDetailPage: React.FC = () => {
             </div>
 
             <a
-              href={event.ticket_url}
+              href={safeTicketUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="w-full py-3.5 px-4 bg-[#DE1F2A] hover:bg-[#C51620] active:scale-98 text-white rounded-2xl font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition min-h-[44px] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#DE1F2A] outline-none"
@@ -550,9 +588,9 @@ export const EventDetailPage: React.FC = () => {
         className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-gray-200/90 p-2.5 px-3 sm:px-4 md:hidden shadow-[0_-4px_20px_rgba(0,0,0,0.08)] flex items-center justify-between gap-2"
         style={{ paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 8px)' }}
       >
-        {event.ticket_url ? (
+        {safeTicketUrl ? (
           <a
-            href={event.ticket_url}
+            href={safeTicketUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="flex-1 min-h-[44px] py-2 px-2.5 sm:px-3 bg-[#DE1F2A] hover:bg-[#C51620] active:scale-95 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition focus-visible:ring-2 focus-visible:ring-[#DE1F2A] outline-none"

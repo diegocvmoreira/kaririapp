@@ -51,6 +51,7 @@ export const PlaceFormModal: React.FC<PlaceFormModalProps> = ({
   const [galleryImages, setGalleryImages] = useState<string[]>([]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isUploadingImages, setIsUploadingImages] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -129,6 +130,10 @@ export const PlaceFormModal: React.FC<PlaceFormModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isUploadingImages) {
+      setErrorMsg('Aguarde a conclusão do envio das imagens antes de salvar.');
+      return;
+    }
     if (!name.trim()) {
       setErrorMsg('O nome do local é obrigatório.');
       return;
@@ -446,6 +451,7 @@ export const PlaceFormModal: React.FC<PlaceFormModalProps> = ({
               categorySlug={categories.find((c) => c.id === Number(categoryId))?.slug || 'gastronomia'}
               placeName={name}
               maxFiles={6}
+              onUploadingChange={setIsUploadingImages}
             />
           </div>
 
@@ -493,7 +499,7 @@ export const PlaceFormModal: React.FC<PlaceFormModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isUploadingImages}
               className="px-6 py-2.5 rounded-xl bg-[#DE1F2A] hover:bg-[#C51620] text-white font-bold transition shadow-sm active:scale-98 disabled:opacity-50 flex items-center gap-2"
             >
               {isSubmitting

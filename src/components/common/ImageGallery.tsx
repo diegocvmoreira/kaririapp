@@ -11,11 +11,13 @@ import {
   AlertCircle,
   Plus,
   UploadCloud,
+  Mail,
 } from 'lucide-react';
 import { PlacePhotoPlaceholder } from './PlacePhotoPlaceholder';
 import { useAuth } from '../../context/AuthContext';
 import { prepareImageForUpload } from '../../utils/prepareImageForUpload';
 import { uploadImage } from '../../services/api/uploads';
+import { USE_MOCK_DATA } from '../../services/api/config';
 
 export interface GalleryPhotoItem {
   url: string;
@@ -76,10 +78,38 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
   const touchEndX = useRef<number | null>(null);
   const lightboxRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const previewUrlRef = useRef<string | null>(null);
+
+  const imagesKey = JSON.stringify(images || []);
 
   useEffect(() => {
     setPhotosList(normalizedPhotos);
-  }, [images]);
+    setActiveIdx((prev) =>
+      normalizedPhotos.length === 0 ? 0 : Math.min(prev, normalizedPhotos.length - 1)
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [imagesKey, placeName]);
+
+  useEffect(() => {
+    const handleOpenPhotoSuggest = () => {
+      setUploadSuccess(false);
+      setUploadErrorMsg(null);
+      setIsUploadModalOpen(true);
+    };
+    window.addEventListener('kariri:open_photo_suggest', handleOpenPhotoSuggest);
+    return () => {
+      window.removeEventListener('kariri:open_photo_suggest', handleOpenPhotoSuggest);
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = null;
+      }
+    };
+  }, []);
 
   const handlePrev = useCallback(() => {
     setActiveIdx((prev) => (prev > 0 ? prev - 1 : photosList.length - 1));
@@ -139,6 +169,23 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
   const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
   const [uploadErrorMsg, setUploadErrorMsg] = useState<string | null>(null);
 
+  const clearPreview = useCallback(() => {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
+    setNewPhotoPreview(null);
+    setSelectedImageFile(null);
+  }, []);
+
+  const closeUploadModal = useCallback(() => {
+    clearPreview();
+    setNewPhotoCaption('');
+    setUploadErrorMsg(null);
+    setUploadSuccess(false);
+    setIsUploadModalOpen(false);
+  }, [clearPreview]);
+
   const handleImageError = (index: number) => {
     setFailedIndices((prev) => new Set([...prev, index]));
   };
@@ -152,24 +199,35 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
       return;
     }
 
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+    }
+
     setUploadErrorMsg(null);
     setSelectedImageFile(file);
     const objectUrl = URL.createObjectURL(file);
+    previewUrlRef.current = objectUrl;
     setNewPhotoPreview(objectUrl);
   };
+
+  const canPersistPhoto = Boolean(onAddCommunityPhoto || USE_MOCK_DATA);
 
   const handleSendCommunityPhoto = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedImageFile) return;
 
+    if (!canPersistPhoto) {
+      setUploadErrorMsg(
+        'O envio comunitário de fotos diretamente pela ficha do local ainda não está disponível na API.'
+      );
+      return;
+    }
+
     setIsUploading(true);
     setUploadErrorMsg(null);
 
     try {
-      // 1. Otimiza a imagem no frontend (Web Worker, WebP, max 1.5MB)
       const optimizedFile = await prepareImageForUpload(selectedImageFile);
-
-      // 2. Envia para a API via FormData para POST /api/uploads/images
       const uploaded = await uploadImage(optimizedFile);
 
       if (!uploaded?.url) {
@@ -191,15 +249,11 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
       setPhotosList((prev) => [...prev, newPhoto]);
       setUploadSuccess(true);
       setTimeout(() => {
-        setUploadSuccess(false);
-        setIsUploadModalOpen(false);
-        setNewPhotoPreview(null);
-        setSelectedImageFile(null);
-        setNewPhotoCaption('');
-      }, 2500);
+        closeUploadModal();
+      }, 2000);
     } catch (err: unknown) {
       console.error('Falha no upload comunitário:', err);
-      setUploadErrorMsg(err instanceof Error ? err.message : 'Falha ao enviar foto para a moderação.');
+      setUploadErrorMsg(err instanceof Error ? err.message : 'Falha ao enviar foto para a galeria.');
     } finally {
       setIsUploading(false);
     }
@@ -237,12 +291,19 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
 
   function renderUploadModal() {
     if (!isUploadModalOpen) return null;
+    const mailtoHref = `mailto:contato@kariri.app.br?subject=${encodeURIComponent(
+      `[Foto do Local] ${placeName}`
+    )}&body=${encodeURIComponent(
+      `Olá equipe Kariri.app,\n\nGostaria de enviar uma foto para a galeria do local: ${placeName}.`
+    )}`;
+
     return (
       <div
         className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in"
         role="dialog"
         aria-modal="true"
         aria-labelledby="upload-photo-title"
+        onClick={closeUploadModal}
       >
         <div
           className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-gray-100 space-y-4"
@@ -257,7 +318,7 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => setIsUploadModalOpen(false)}
+              onClick={closeUploadModal}
               className="p-1.5 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition"
               aria-label="Fechar"
             >
@@ -265,14 +326,39 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
             </button>
           </div>
 
-          {uploadSuccess ? (
+          {!canPersistPhoto ? (
+            <div className="space-y-4 text-xs sm:text-sm">
+              <div className="p-3.5 bg-amber-50 rounded-2xl text-xs text-amber-900 border border-amber-200 flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <p className="leading-relaxed">
+                  O envio direto de fotos pela comunidade para locais já publicados ainda não está disponível na API. Você pode encaminhar suas imagens por e-mail para nossa equipe editorial adicioná-las à ficha.
+                </p>
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={closeUploadModal}
+                  className="px-4 py-2 rounded-xl border border-gray-200 text-gray-700 font-bold text-xs hover:bg-gray-50"
+                >
+                  Fechar
+                </button>
+                <a
+                  href={mailtoHref}
+                  className="px-4 py-2 rounded-xl bg-[#DE1F2A] hover:bg-[#C51620] text-white font-bold text-xs transition inline-flex items-center gap-1.5"
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>Enviar por E-mail</span>
+                </a>
+              </div>
+            </div>
+          ) : uploadSuccess ? (
             <div className="py-6 text-center space-y-3 animate-in fade-in">
               <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
                 <CheckCircle2 className="w-6 h-6" />
               </div>
-              <h4 className="font-bold text-gray-900 text-sm">Foto enviada para moderação!</h4>
+              <h4 className="font-bold text-gray-900 text-sm">Foto adicionada à galeria!</h4>
               <p className="text-xs text-gray-500 leading-relaxed max-w-xs mx-auto">
-                Obrigado por colaborar com a comunidade do Cariri. A imagem será analisada e em breve aparecerá no guia.
+                A imagem foi enviada e vinculada ao registro do local no guia.
               </p>
             </div>
           ) : (
@@ -293,7 +379,7 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
                   <img src={newPhotoPreview} alt="Pré-visualização" className="w-full h-full object-cover" />
                   <button
                     type="button"
-                    onClick={() => setNewPhotoPreview(null)}
+                    onClick={clearPreview}
                     className="absolute top-2 right-2 p-1.5 bg-black/60 hover:bg-black text-white rounded-full transition"
                     title="Remover"
                   >
@@ -332,14 +418,14 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
               <div className="p-3 bg-amber-50 rounded-xl text-[11px] text-amber-900 border border-amber-200 flex items-start gap-2">
                 <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <span>
-                  Fotos enviadas por visitantes passam por aprovação de segurança e direitos autorais antes da publicação.
+                  Certifique-se de que a imagem é autoral ou autorizada para divulgação no Kariri.app.
                 </span>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
                 <button
                   type="button"
-                  onClick={() => setIsUploadModalOpen(false)}
+                  onClick={closeUploadModal}
                   className="px-4 py-2 rounded-xl border border-gray-200 text-gray-700 font-bold text-xs hover:bg-gray-50"
                 >
                   Cancelar
@@ -349,7 +435,7 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
                   disabled={!newPhotoPreview || isUploading}
                   className="px-5 py-2 rounded-xl bg-[#DE1F2A] hover:bg-[#C51620] text-white font-bold text-xs transition disabled:opacity-50 flex items-center gap-1.5"
                 >
-                  {isUploading ? 'Enviando...' : 'Enviar para Moderação'}
+                  {isUploading ? 'Enviando...' : 'Enviar Foto'}
                 </button>
               </div>
             </form>

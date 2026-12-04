@@ -18,16 +18,20 @@ export const RejectClaimModal: React.FC<RejectClaimModalProps> = ({
 }) => {
   const [reason, setReason] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
+    setErrorMsg(null);
     try {
       await onConfirm(reason.trim());
       setReason('');
       onClose();
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Falha ao rejeitar reivindicação.');
     } finally {
       setIsSubmitting(false);
     }
@@ -54,6 +58,12 @@ export const RejectClaimModal: React.FC<RejectClaimModalProps> = ({
           Você está rejeitando a solicitação de <strong>{userName}</strong> para o local <strong>{placeName}</strong>.
           Informe o motivo para registro administrativo:
         </p>
+
+        {errorMsg && (
+          <div className="p-2.5 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs font-semibold">
+            {errorMsg}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <textarea

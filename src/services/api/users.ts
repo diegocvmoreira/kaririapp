@@ -106,7 +106,10 @@ export const usersApi = {
         method: 'PUT',
         body: JSON.stringify({ role }),
       });
-    } catch {
+    } catch (err: unknown) {
+      if (!(err instanceof ApiError) || ![404, 405].includes(err.status)) {
+        throw err;
+      }
       await apiClient(`/admin/users/${id}`, {
         method: 'PATCH',
         body: JSON.stringify({ role }),
@@ -127,7 +130,10 @@ export const usersApi = {
         method: 'PUT',
         body: JSON.stringify({ status }),
       });
-    } catch {
+    } catch (err: unknown) {
+      if (!(err instanceof ApiError) || ![404, 405].includes(err.status)) {
+        throw err;
+      }
       await apiClient(`/admin/users/${id}`, {
         method: 'PATCH',
         body: JSON.stringify({ status }),

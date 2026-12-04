@@ -2,6 +2,8 @@ import { apiClient, USE_MOCK_DATA } from './config';
 import { Place, EventItem } from '../../types';
 import { mockPlaces } from '../../mocks/mockPlaces';
 import { mockEvents } from '../../mocks/mockEvents';
+import { mapApiPlaceToPlace, ApiPlaceRaw } from './mappers/placeMapper';
+import { adaptEvent } from './events';
 
 export interface SearchResults {
   places: Place[];
@@ -10,8 +12,8 @@ export interface SearchResults {
 }
 
 interface ApiSearchResponse {
-  places?: Place[] | { data?: Place[] };
-  events?: EventItem[] | { data?: EventItem[] };
+  places?: Record<string, unknown>[] | { data?: Record<string, unknown>[] };
+  events?: Record<string, unknown>[] | { data?: Record<string, unknown>[] };
   total?: number;
 }
 
@@ -28,8 +30,10 @@ function extractList<T>(value: T[] | { data?: T[] } | undefined): T[] {
 }
 
 function normalizeSearchResponse(response: ApiSearchResponse): SearchResults {
-  const places = extractList(response.places);
-  const events = extractList(response.events);
+  const places = extractList(response.places).map((raw) =>
+    mapApiPlaceToPlace(raw as unknown as ApiPlaceRaw)
+  );
+  const events = extractList(response.events).map((raw) => adaptEvent(raw));
 
   return {
     places,

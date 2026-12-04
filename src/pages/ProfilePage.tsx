@@ -101,6 +101,8 @@ export const ProfilePage: React.FC = () => {
   const [actionErrorMessage, setActionErrorMessage] = useState<string | null>(null);
 
   const avatarFileInputRef = useRef<HTMLInputElement>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const passwordModalTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setPageMeta({
@@ -108,7 +110,23 @@ export const ProfilePage: React.FC = () => {
       description: 'Gerencie sua conta, preferências regionais, favoritos e histórico de contribuições no Kariri.app.',
     });
     citiesApi.getCaririCities().then(setCaririCities).catch(() => {});
+
+    return () => {
+      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+      if (passwordModalTimerRef.current) clearTimeout(passwordModalTimerRef.current);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!isPasswordModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsPasswordModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isPasswordModalOpen]);
 
   useEffect(() => {
     if (user) {
@@ -127,8 +145,11 @@ export const ProfilePage: React.FC = () => {
   }, [user]);
 
   const showSuccessFeedback = (msg: string) => {
+    if (feedbackTimerRef.current) {
+      clearTimeout(feedbackTimerRef.current);
+    }
     setActionSuccessMessage(msg);
-    setTimeout(() => setActionSuccessMessage(null), 3500);
+    feedbackTimerRef.current = setTimeout(() => setActionSuccessMessage(null), 3500);
   };
 
   const handleLogout = async () => {
@@ -182,10 +203,10 @@ export const ProfilePage: React.FC = () => {
 
   const handleRemoveAvatar = async () => {
     setIsSaving(true);
+    setActionErrorMessage(null);
     try {
-      const defaultAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.name || 'Usuario')}&background=DE1F2A&color=fff&size=128`;
-      await updateProfile({ avatar: defaultAvatar });
-      setAvatarInput(defaultAvatar);
+      await updateProfile({ avatar: null });
+      setAvatarInput('');
       showSuccessFeedback('Foto de perfil removida.');
     } catch {
       setActionErrorMessage('Não foi possível remover o avatar.');
@@ -232,7 +253,10 @@ export const ProfilePage: React.FC = () => {
     try {
       await changePassword(currentPassword, newPassword);
       setPasswordSuccess(true);
-      setTimeout(() => {
+      if (passwordModalTimerRef.current) {
+        clearTimeout(passwordModalTimerRef.current);
+      }
+      passwordModalTimerRef.current = setTimeout(() => {
         setPasswordSuccess(false);
         setIsPasswordModalOpen(false);
         setCurrentPassword('');
@@ -338,7 +362,6 @@ export const ProfilePage: React.FC = () => {
   };
 
   const isAdmin = user?.role === 'admin';
-  const isModerator = user?.role === 'moderador';
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-6 sm:py-8 space-y-6 pb-20">
@@ -1086,7 +1109,7 @@ export const ProfilePage: React.FC = () => {
               </Link>
             </div>
 
-            {(isAdmin || isModerator) && (
+            {isAdmin && (
               <div className="p-4 bg-amber-50 rounded-2xl border border-amber-200 mt-4 flex items-center justify-between gap-3">
                 <div className="space-y-0.5">
                   <span className="text-xs font-bold text-amber-900">Acesso Administrativo</span>
@@ -1096,7 +1119,7 @@ export const ProfilePage: React.FC = () => {
                   to="/admin"
                   className="px-4 py-2 bg-[#DE1F2A] hover:bg-[#C51620] text-white text-xs font-bold rounded-xl transition"
                 >
-                  Painel de Moderação
+                  Painel Administrativo
                 </Link>
               </div>
             )}
@@ -1228,6 +1251,7 @@ export const ProfilePage: React.FC = () => {
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in"
           role="dialog"
           aria-modal="true"
+          onClick={() => setIsPasswordModalOpen(false)}
         >
           <div
             className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-gray-100 space-y-4"

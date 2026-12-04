@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { useSearchParams, Link, useNavigate } from 'react-router-dom';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { Place, EventItem, Category, SearchFilters } from '../types';
 import { placesApi } from '../services/api/places';
 import { eventsApi } from '../services/api/events';
@@ -19,7 +19,7 @@ import { ApiDiagnosticReport } from '../services/api/diagnostics';
 import { ApiError } from '../services/api/config';
 import { analytics } from '../services/analyticsService';
 import { setPageMeta } from '../utils/seo';
-import { fuzzyIncludes, normalizeText } from '../utils/textUtils';
+import { fuzzyIncludes } from '../utils/textUtils';
 import { useLocation } from '../context/LocationContext';
 import { GeolocationConsentModal } from '../components/common/GeolocationConsentModal';
 
@@ -61,12 +61,41 @@ export const ExplorePage: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string>('Não foi possível carregar as informações do Cariri.');
   const [diagnostic, setDiagnostic] = useState<ApiDiagnosticReport | undefined>();
 
+  const lastWrittenSearchRef = useRef<string | null>(null);
+  const prevSelectedCityRef = useRef(selectedCitySlug);
+  const fetchSeqRef = useRef(0);
+
   useEffect(() => {
     setPageMeta({
       title: 'Explorar Lugares e Eventos no Cariri',
       description: 'Pesquise pontos turísticos, restaurantes, bares e festas no Cariri cearense.',
     });
   }, []);
+
+  // Sincroniza parâmetros externos da URL quando a rota muda com o componente já montado
+  useEffect(() => {
+    const currentSearch = searchParams.toString();
+    if (lastWrittenSearchRef.current === currentSearch) {
+      lastWrittenSearchRef.current = null;
+      return;
+    }
+
+    const urlTab = searchParams.get('tab');
+    const nextTab: 'all' | 'places' | 'events' =
+      urlTab === 'places' || urlTab === 'events' ? urlTab : 'all';
+    const urlQuery = searchParams.get('q') || '';
+    const urlCity = searchParams.get('city') || undefined;
+    const urlCat = searchParams.get('cat') || undefined;
+
+    setActiveTab(nextTab);
+    setSearchQuery(urlQuery);
+    setFilters((prev) => ({
+      ...prev,
+      query: urlQuery || undefined,
+      city_slug: urlCity,
+      category_slug: urlCat,
+    }));
+  }, [searchParams]);
 
   // Sincroniza estado de busca, filtros e aba ativa com os parâmetros da URL
   useEffect(() => {
@@ -76,17 +105,21 @@ export const ExplorePage: React.FC = () => {
     if (filters.category_slug) nextParams.set('cat', filters.category_slug);
     if (activeTab !== 'all') nextParams.set('tab', activeTab);
 
-    // Atualiza a URL apenas se houver diferença real para não disparar re-render redundante
-    if (nextParams.toString() !== searchParams.toString()) {
+    const nextStr = nextParams.toString();
+    if (nextStr !== searchParams.toString()) {
+      lastWrittenSearchRef.current = nextStr;
       setSearchParams(nextParams, { replace: true });
     }
-  }, [searchQuery, filters.city_slug, filters.category_slug, activeTab]);
+  }, [searchQuery, filters.city_slug, filters.category_slug, activeTab, searchParams, setSearchParams]);
 
-  // Sync city selection if changed globally in Header
+  // Sync city selection if changed globally in Header (including resetting to "Todo o Cariri")
   useEffect(() => {
-    if (selectedCitySlug !== 'all') {
-      setFilters((prev) => ({ ...prev, city_slug: selectedCitySlug }));
-    }
+    if (prevSelectedCityRef.current === selectedCitySlug) return;
+    prevSelectedCityRef.current = selectedCitySlug;
+    setFilters((prev) => ({
+      ...prev,
+      city_slug: selectedCitySlug === 'all' ? undefined : selectedCitySlug,
+    }));
   }, [selectedCitySlug]);
 
   // Load Categories once
@@ -100,7 +133,8 @@ export const ExplorePage: React.FC = () => {
   }, []);
 
   // Fetch places and events based on active filters
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setIsLoading(true);
     setHasError(false);
     setDiagnostic(undefined);
@@ -117,6 +151,8 @@ export const ExplorePage: React.FC = () => {
           category: filters.category_slug,
         }),
       ]);
+
+      if (seq !== fetchSeqRef.current) return;
 
       let filteredPlaces = placesData;
       let filteredEvents = eventsData;
@@ -169,6 +205,7 @@ export const ExplorePage: React.FC = () => {
         });
       }
     } catch (err: unknown) {
+      if (seq !== fetchSeqRef.current) return;
       setHasError(true);
       if (err instanceof ApiError) {
         setErrorMessage(err.userFriendlyMessage);
@@ -180,9 +217,11 @@ export const ExplorePage: React.FC = () => {
         setErrorMessage('Não foi possível conectar com o servidor da API.');
       }
     } finally {
-      setIsLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setIsLoading(false);
+      }
     }
-  };
+  }, [filters, searchQuery, referenceCoords?.latitude, referenceCoords?.longitude, categories]);
 
   useEffect(() => {
     fetchData();
@@ -196,7 +235,7 @@ export const ExplorePage: React.FC = () => {
       window.removeEventListener('kariri:places_updated', handleUpdate);
       window.removeEventListener('kariri:events_updated', handleUpdate);
     };
-  }, [filters, searchQuery, referenceCoords?.latitude, referenceCoords?.longitude]);
+  }, [fetchData]);
 
   const handleCategoryPillClick = (catSlug?: string) => {
     setFilters((prev) => ({

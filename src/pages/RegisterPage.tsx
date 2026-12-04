@@ -79,9 +79,19 @@ export const RegisterPage: React.FC = () => {
       source_page: '/cadastro',
     });
 
-    citiesApi.getCaririCities().then((cities) => {
-      setCaririCities(cities);
-    });
+    let cancelled = false;
+    citiesApi
+      .getCaririCities()
+      .then((cities) => {
+        if (!cancelled) {
+          setCaririCities(cities);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Avaliação simples de força da senha

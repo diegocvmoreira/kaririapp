@@ -89,6 +89,18 @@ export const CreatePlacePage: React.FC = () => {
     categoriesApi.getAll().then(setCategories).catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (cities.length > 0 && !cities.some((c) => c.id === Number(cityId))) {
+      setCityId(cities[0].id);
+    }
+  }, [cities, cityId]);
+
+  useEffect(() => {
+    if (categories.length > 0 && !categories.some((c) => c.id === Number(categoryId))) {
+      setCategoryId(categories[0].id);
+    }
+  }, [categories, categoryId]);
+
   const selectedCity = cities.find((c) => c.id === Number(cityId));
   const selectedCat = categories.find((c) => c.id === Number(categoryId));
 
@@ -158,22 +170,21 @@ export const CreatePlacePage: React.FC = () => {
       return;
     }
 
-    setIsSubmitting(true);
-    setErrorMessage(null);
-
-    const isPublicUser = user?.role !== 'admin';
-    const finalImages = Array.from(new Set([coverImage, ...galleryImages].filter(Boolean)));
-
     if (!isAuthenticated) {
       navigate(`/login?redirect=${encodeURIComponent('/locais/novo')}`);
       return;
     }
 
+    const isPublicUser = user?.role !== 'admin';
+    const finalImages = Array.from(new Set([coverImage, ...galleryImages].filter(Boolean)));
+
     if (!isEmailVerified && isPublicUser) {
       setErrorMessage(`É necessário confirmar seu endereço de e-mail (${user?.email || ''}) antes de sugerir novos locais. Verifique sua caixa de entrada.`);
-      setIsSubmitting(false);
       return;
     }
+
+    setIsSubmitting(true);
+    setErrorMessage(null);
 
     try {
       const created = await (isPublicUser ? placesApi.submitContribution : placesApi.create)({
@@ -771,7 +782,7 @@ export const CreatePlacePage: React.FC = () => {
             <button
               type="button"
               onClick={() => handleSubmit()}
-              disabled={isSubmitting}
+              disabled={isSubmitting || isUploadingImages}
               className="px-7 py-3 rounded-xl bg-[#DE1F2A] hover:bg-[#C51620] text-white font-bold transition shadow-md active:scale-95 disabled:opacity-50 flex items-center gap-2"
             >
               {isSubmitting ? (
@@ -817,7 +828,7 @@ export const CreatePlacePage: React.FC = () => {
           <button
             type="button"
             onClick={() => handleSubmit()}
-            disabled={isSubmitting}
+            disabled={isSubmitting || isUploadingImages}
             className="flex-1 min-h-[44px] py-2.5 px-4 rounded-xl bg-[#DE1F2A] active:bg-[#C51620] text-white font-bold text-xs flex items-center justify-center gap-2 transition shadow-sm active:scale-98 disabled:opacity-50"
           >
             {isSubmitting ? 'Enviando...' : 'Enviar para Revisão'}

@@ -60,8 +60,10 @@ export const citiesApi = {
         const active = adapted.filter((c) => c.is_active !== false);
         return active.length > 0 ? active : adapted;
       }
-    } catch {
-      // Fallback para filtro no catálogo geral
+    } catch (err: unknown) {
+      if (!(err instanceof ApiError) || ![404, 405].includes(err.status)) {
+        throw err;
+      }
     }
 
     const all = await this.getAll();
@@ -85,7 +87,10 @@ export const citiesApi = {
         return mapApiCityToCity(raw);
       }
       return null;
-    } catch {
+    } catch (err: unknown) {
+      if (!(err instanceof ApiError) || ![404, 405].includes(err.status)) {
+        throw err;
+      }
       // Se endpoint específico de slug não existir, busca na lista geral de /cities
       const all = await this.getAll();
       return all.find((c) => c.slug === slug) || null;
@@ -119,7 +124,10 @@ export const citiesApi = {
         ? response
         : (response as { data?: unknown[] })?.data || [];
       return list.map((item) => mapApiCityToCity(item as ApiCityRaw));
-    } catch {
+    } catch (err: unknown) {
+      if (!(err instanceof ApiError) || ![404, 405].includes(err.status)) {
+        throw err;
+      }
       const all = await this.getAll();
       return all.filter((city) => {
         const combined = `${city.name} ${city.state} ${city.country || ''}`.toLowerCase();
@@ -186,7 +194,10 @@ export const citiesApi = {
         method: 'PUT',
         body: JSON.stringify(data),
       });
-    } catch {
+    } catch (err: unknown) {
+      if (!(err instanceof ApiError) || ![404, 405].includes(err.status)) {
+        throw err;
+      }
       response = await apiClient<unknown>(`/admin/cities/${id}`, {
         method: 'PATCH',
         body: JSON.stringify(data),

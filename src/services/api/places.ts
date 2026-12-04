@@ -296,6 +296,24 @@ export const placesApi = {
       return simulateNetworkDelay(newPlace, 150);
     }
 
+    const sanitizeImageUrl = (url?: string) => {
+      if (!url) return undefined;
+      const trimmed = url.trim();
+      if (!trimmed || /^data:/i.test(trimmed)) return undefined;
+      if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('/')) return trimmed;
+      return undefined;
+    };
+
+    const validCover = sanitizeImageUrl(data.cover_image);
+    const validImages =
+      data.images !== undefined
+        ? data.images
+            .map((img) => (typeof img === 'string' ? img.trim() : ''))
+            .filter((img) => Boolean(img) && !/^data:/i.test(img))
+        : validCover
+        ? [validCover]
+        : undefined;
+
     const payload = {
       name: data.name,
       slug: data.slug,
@@ -308,6 +326,9 @@ export const placesApi = {
       zipcode: data.zipcode,
       latitude: data.latitude,
       longitude: data.longitude,
+      coordinate_source: data.coordinate_source,
+      coordinate_confidence: data.coordinate_confidence,
+      needs_review: data.needs_review,
       phone: data.phone,
       whatsapp: data.whatsapp,
       website: data.website,
@@ -317,8 +338,10 @@ export const placesApi = {
       price_level: data.price_level,
       status: data.status,
       featured: data.is_featured ? 1 : 0,
-      cover_image: data.cover_image,
-      image: data.cover_image,
+      tags: data.tags,
+      cover_image: validCover,
+      image: validCover,
+      images: validImages,
     };
 
     const response = await apiClient<unknown>('/admin/places', {
@@ -358,12 +381,16 @@ export const placesApi = {
       zipcode: data.zipcode,
       latitude: data.latitude,
       longitude: data.longitude,
+      coordinate_source: data.coordinate_source,
+      coordinate_confidence: data.coordinate_confidence,
+      needs_review: data.needs_review,
       phone: data.phone,
       whatsapp: data.whatsapp,
       website: data.website,
       instagram: data.instagram,
       opening_hours: data.opening_hours,
       price_level: data.price_level,
+      tags: data.tags,
       cover_image: validCover,
       images: validImages.length > 0 ? validImages : (validCover ? [validCover] : []),
     };
@@ -436,6 +463,22 @@ export const placesApi = {
       return simulateNetworkDelay(mockPlaces[index], 120);
     }
 
+    const validCover =
+      data.cover_image === undefined
+        ? undefined
+        : data.cover_image.trim() === ''
+        ? null
+        : /^data:/i.test(data.cover_image.trim())
+        ? undefined
+        : data.cover_image.trim();
+
+    const validImages =
+      data.images === undefined
+        ? undefined
+        : data.images
+            .map((img) => (typeof img === 'string' ? img.trim() : ''))
+            .filter((img) => Boolean(img) && !/^data:/i.test(img));
+
     const payload = {
       name: data.name,
       slug: data.slug,
@@ -448,6 +491,9 @@ export const placesApi = {
       zipcode: data.zipcode,
       latitude: data.latitude,
       longitude: data.longitude,
+      coordinate_source: data.coordinate_source,
+      coordinate_confidence: data.coordinate_confidence,
+      needs_review: data.needs_review,
       phone: data.phone,
       whatsapp: data.whatsapp,
       website: data.website,
@@ -457,8 +503,10 @@ export const placesApi = {
       price_level: data.price_level,
       status: data.status,
       featured: data.is_featured !== undefined ? (data.is_featured ? 1 : 0) : undefined,
-      cover_image: data.cover_image,
-      image: data.cover_image,
+      tags: data.tags,
+      cover_image: validCover,
+      image: validCover,
+      images: validImages,
     };
 
     const response = await apiClient<unknown>(`/admin/places/${id}`, {
@@ -667,7 +715,12 @@ export const placesApi = {
           price_level: (item.price_level as 1 | 2 | 3 | 4) || 2,
           status: (item.status as Place['status']) || 'published',
           is_featured: Boolean(item.featured || item.is_featured),
-          cover_image: (item.cover_image as string) || (item.image as string) || 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1000&q=80',
+          cover_image: (item.cover_image as string) || (item.image as string) || undefined,
+          images: Array.isArray(item.images) ? (item.images as string[]) : undefined,
+          coordinate_source: item.coordinate_source ? String(item.coordinate_source) : undefined,
+          coordinate_confidence: item.coordinate_confidence ? String(item.coordinate_confidence) : undefined,
+          needs_review: item.needs_review !== undefined ? Boolean(item.needs_review) : undefined,
+          tags: Array.isArray(item.tags) ? (item.tags as string[]) : undefined,
         };
 
         try {

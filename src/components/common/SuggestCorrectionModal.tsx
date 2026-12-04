@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, CheckCircle, AlertTriangle, Send } from 'lucide-react';
+import { X, CheckCircle, AlertTriangle, Send, Mail } from 'lucide-react';
 import { analytics } from '../../services/analyticsService';
+import { USE_MOCK_DATA, simulateNetworkDelay } from '../../services/api/config';
 
 import { Place } from '../../types';
 
@@ -47,7 +48,6 @@ export const SuggestCorrectionModal: React.FC<SuggestCorrectionModalProps> = ({
       setError(null);
       setDetails('');
       setSource('');
-      // Foco inicial
       setTimeout(() => closeButtonRef.current?.focus(), 50);
       document.body.style.overflow = 'hidden';
     } else {
@@ -59,7 +59,6 @@ export const SuggestCorrectionModal: React.FC<SuggestCorrectionModalProps> = ({
     };
   }, [isOpen]);
 
-  // Tecla Escape para fechar
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isOpen) {
@@ -72,10 +71,31 @@ export const SuggestCorrectionModal: React.FC<SuggestCorrectionModalProps> = ({
 
   if (!isOpen) return null;
 
+  const selectedIssueLabel =
+    CORRECTION_TYPES.find((t) => t.id === issueType)?.label || issueType;
+
+  const mailtoSubject = encodeURIComponent(
+    `[Correção de Local] ${resolvedName}${resolvedId ? ` (#${resolvedId})` : ''}`
+  );
+  const mailtoBody = encodeURIComponent(
+    `Local: ${resolvedName}${resolvedId ? ` (ID: ${resolvedId})` : ''}\n` +
+      `Tipo de atualização: ${selectedIssueLabel}\n\n` +
+      `Informação correta:\n${details.trim() || '(descreva aqui a alteração)'}\n\n` +
+      `Fonte: ${source.trim() || 'Não informada'}`
+  );
+  const mailtoHref = `mailto:contato@kariri.app.br?subject=${mailtoSubject}&body=${mailtoBody}`;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!details.trim()) {
       setError('Por favor, descreva detalhadamente a informação correta.');
+      return;
+    }
+
+    if (!USE_MOCK_DATA) {
+      setError(
+        'O envio automático de correções ainda não está disponível na API. Utilize o botão de e-mail abaixo para encaminhar os dados preenchidos à curadoria.'
+      );
       return;
     }
 
@@ -89,9 +109,7 @@ export const SuggestCorrectionModal: React.FC<SuggestCorrectionModalProps> = ({
         issue_type: issueType,
       });
 
-      // Simulação de envio com fallback gracioso (caso o endpoint de sugestões ainda não esteja em produção)
-      await new Promise((resolve) => setTimeout(resolve, 600));
-
+      await simulateNetworkDelay(true, 300);
       setIsSuccess(true);
     } catch {
       setError('Não foi possível enviar sua sugestão neste momento. Tente novamente mais tarde.');
@@ -153,7 +171,9 @@ export const SuggestCorrectionModal: React.FC<SuggestCorrectionModalProps> = ({
               <div className="p-3.5 bg-amber-50 rounded-xl border border-amber-200/70 flex items-start gap-3">
                 <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                 <p className="text-xs text-amber-800 leading-relaxed">
-                  As sugestões passam por moderação antes de serem publicadas para garantir a exatidão e a qualidade da plataforma.
+                  {USE_MOCK_DATA
+                    ? 'As sugestões passam por moderação antes de serem publicadas para garantir a exatidão e a qualidade da plataforma.'
+                    : 'O envio automático de correções pelo aplicativo ainda não está ativo na API. Preencha os dados abaixo para enviar diretamente por e-mail à nossa equipe de curadoria.'}
                 </p>
               </div>
 
@@ -206,7 +226,7 @@ export const SuggestCorrectionModal: React.FC<SuggestCorrectionModalProps> = ({
                   value={source}
                   onChange={(e) => setSource(e.target.value)}
                   placeholder="Ex: Perfil do Instagram oficial, estive no local ontem, sou proprietário"
-                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-gray-300 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#DE1F2A] focus:border-transparent placeholder:text-gray-400"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#DE1F2A] focus:border-transparent placeholder:text-gray-400"
                 />
               </div>
 
@@ -218,20 +238,37 @@ export const SuggestCorrectionModal: React.FC<SuggestCorrectionModalProps> = ({
                 >
                   Cancelar
                 </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="min-h-[44px] px-5 py-2.5 bg-[#DE1F2A] hover:bg-[#B81520] disabled:bg-gray-300 text-white font-medium text-sm rounded-xl transition shadow-sm inline-flex items-center gap-2"
-                >
-                  {isSubmitting ? (
-                    'Enviando...'
-                  ) : (
-                    <>
-                      <Send className="w-4 h-4" />
-                      Enviar sugestão
-                    </>
-                  )}
-                </button>
+                {USE_MOCK_DATA ? (
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="min-h-[44px] px-5 py-2.5 bg-[#DE1F2A] hover:bg-[#B81520] disabled:bg-gray-300 text-white font-medium text-sm rounded-xl transition shadow-sm inline-flex items-center gap-2"
+                  >
+                    {isSubmitting ? (
+                      'Enviando...'
+                    ) : (
+                      <>
+                        <Send className="w-4 h-4" />
+                        Enviar sugestão
+                      </>
+                    )}
+                  </button>
+                ) : (
+                  <a
+                    href={mailtoHref}
+                    onClick={() => {
+                      analytics.track('suggest_correction_submit', {
+                        place_id: resolvedId,
+                        place_slug: String(resolvedId),
+                        issue_type: issueType,
+                      });
+                    }}
+                    className="min-h-[44px] px-5 py-2.5 bg-[#DE1F2A] hover:bg-[#B81520] text-white font-medium text-sm rounded-xl transition shadow-sm inline-flex items-center gap-2"
+                  >
+                    <Mail className="w-4 h-4" />
+                    Enviar por E-mail
+                  </a>
+                )}
               </div>
             </form>
           )}

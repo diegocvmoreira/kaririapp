@@ -47,6 +47,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
   const [isFeatured, setIsFeatured] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isUploadingImages, setIsUploadingImages] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -68,12 +69,12 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
           if (!event.address) setAddress(found.address);
         }
       }
-      setStartDate(event.start_date || '');
-      setEndDate(event.end_date || '');
-      setStartTime(event.start_time || '19:00');
-      setEndTime(event.end_time || '');
+      setStartDate(event.start_date ? event.start_date.slice(0, 10) : '');
+      setEndDate(event.end_date ? event.end_date.slice(0, 10) : '');
+      setStartTime(event.start_time ? event.start_time.slice(0, 5) : '19:00');
+      setEndTime(event.end_time ? event.end_time.slice(0, 5) : '');
       setIsFree(!!event.is_free);
-      setPrice(event.price);
+      setPrice(event.price !== undefined && Number.isFinite(event.price) ? event.price : undefined);
       setTicketUrl(event.ticket_url || '');
       setOrganizer(event.organizer || '');
       setDescription(event.description || '');
@@ -103,6 +104,20 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
     }
     setErrorMsg(null);
   }, [event, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || event) return;
+    if (cities.length > 0 && !cities.some((c) => c.id === Number(cityId))) {
+      setCityId(cities[0].id);
+    }
+  }, [cities, cityId, isOpen, event]);
+
+  useEffect(() => {
+    if (!isOpen || event) return;
+    if (categories.length > 0 && !categories.some((c) => c.id === Number(categoryId))) {
+      setCategoryId(categories[0].id);
+    }
+  }, [categories, categoryId, isOpen, event]);
 
   // Se a lista de locais carregar após a abertura do modal e houver placeId selecionado
   useEffect(() => {
@@ -145,6 +160,10 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isUploadingImages) {
+      setErrorMsg('Aguarde a conclusão do envio da imagem antes de salvar.');
+      return;
+    }
     if (!title.trim()) {
       setErrorMsg('O título do evento é obrigatório.');
       return;
@@ -153,6 +172,13 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
     const selectedCity = cities.find((c) => c.id === Number(cityId));
     const selectedCat = categories.find((c) => c.id === Number(categoryId));
     const selectedPlace = placeId ? places.find((p) => p.id === Number(placeId)) : null;
+    const validPrice = price !== undefined && Number.isFinite(price) ? price : undefined;
+    const parsedDisplayDate = startDate
+      ? (() => {
+          const d = new Date(`${startDate.slice(0, 10)}T00:00:00`);
+          return Number.isNaN(d.getTime()) ? startDate : d.toLocaleDateString('pt-BR');
+        })()
+      : 'A definir';
 
     setIsSubmitting(true);
     setErrorMsg(null);
@@ -170,12 +196,12 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
         address: address.trim() || selectedPlace?.address || '',
         start_date: startDate,
         end_date: endDate || undefined,
-        display_date: startDate ? new Date(startDate + 'T00:00:00').toLocaleDateString('pt-BR') : 'A definir',
+        display_date: parsedDisplayDate,
         start_time: startTime,
         end_time: endTime || undefined,
         is_free: isFree,
-        price: isFree ? 0 : price,
-        price_text: isFree ? 'Gratuito' : price ? `R$ ${price.toFixed(2)}` : 'A consultar',
+        price: isFree ? 0 : validPrice,
+        price_text: isFree ? 'Gratuito' : validPrice !== undefined ? `R$ ${validPrice.toFixed(2)}` : 'A consultar',
         ticket_url: ticketUrl.trim() || undefined,
         organizer: organizer.trim(),
         description: description.trim(),
@@ -433,7 +459,15 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
                 step="0.01"
                 disabled={isFree}
                 value={price ?? ''}
-                onChange={(e) => setPrice(parseFloat(e.target.value))}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '') {
+                    setPrice(undefined);
+                    return;
+                  }
+                  const parsed = parseFloat(val);
+                  setPrice(Number.isFinite(parsed) ? parsed : undefined);
+                }}
                 placeholder={isFree ? 'Entrada Franca' : 'Ex: 25.00'}
                 className="w-full p-2 bg-white border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#DE1F2A] disabled:opacity-40"
               />
@@ -492,6 +526,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
               maxFiles={3}
               label="Cartaz ou Imagem de Divulgação"
               description="Envie o cartaz oficial, fotografia promocional ou banner do evento."
+              onUploadingChange={setIsUploadingImages}
             />
           </div>
 
@@ -539,7 +574,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isUploadingImages}
               className="px-6 py-2.5 rounded-xl bg-[#DE1F2A] hover:bg-[#C51620] text-white font-bold transition shadow-sm active:scale-98 disabled:opacity-50 flex items-center gap-2"
             >
               {isSubmitting

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, useMemo } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { Place, Review, EventItem } from '../types';
 import { placesApi } from '../services/api/places';
@@ -6,7 +6,7 @@ import { reviewsApi } from '../services/api/reviews';
 import { eventsApi } from '../services/api/events';
 import { formatOpeningHours } from '../services/api/mappers/placeMapper';
 import { useAuth } from '../context/AuthContext';
-import { ImageGallery } from '../components/common/ImageGallery';
+import { ImageGallery, GalleryPhotoItem } from '../components/common/ImageGallery';
 import { Rating } from '../components/common/Rating';
 import { FavoriteButton } from '../components/common/FavoriteButton';
 import { LocationBadge } from '../components/common/LocationBadge';
@@ -20,7 +20,7 @@ import { ShareButton } from '../components/common/ShareButton';
 import { BusinessClaimModal } from '../components/common/BusinessClaimModal';
 import { SuggestCorrectionModal } from '../components/common/SuggestCorrectionModal';
 import { ApiDiagnosticReport } from '../services/api/diagnostics';
-import { ApiError } from '../services/api/config';
+import { ApiError, USE_MOCK_DATA } from '../services/api/config';
 import { analytics } from '../services/analyticsService';
 import { setPageMeta } from '../utils/seo';
 import {
@@ -47,6 +47,67 @@ import {
   Mail,
 } from 'lucide-react';
 
+const getSafeHttpUrl = (rawUrl?: string): string | undefined => {
+  if (!rawUrl || !rawUrl.trim()) return undefined;
+  const trimmed = rawUrl.trim();
+  if (/^(javascript|data|vbscript|file):/i.test(trimmed)) return undefined;
+  try {
+    const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return undefined;
+    }
+    return parsed.href;
+  } catch {
+    return undefined;
+  }
+};
+
+const getWhatsAppUrl = (rawWhatsapp?: string, placeName?: string): string | undefined => {
+  if (!rawWhatsapp) return undefined;
+  const digits = rawWhatsapp.replace(/\D/g, '');
+  if (digits.length < 8) return undefined;
+  const normalized = !digits.startsWith('55') && digits.length <= 11 ? `55${digits}` : digits;
+  const text = encodeURIComponent(`Olá! Encontrei o ${placeName || 'local'} no Kariri.app.`);
+  return `https://wa.me/${normalized}?text=${text}`;
+};
+
+const getInstagramHandle = (rawInstagram?: string): string | undefined => {
+  if (!rawInstagram) return undefined;
+  const handle = rawInstagram
+    .trim()
+    .replace(/^https?:\/\/(www\.)?instagram\.com\//i, '')
+    .replace(/^@+/, '')
+    .split(/[/?#\s]/)[0]
+    .trim();
+  return handle || undefined;
+};
+
+const ReviewerAvatar: React.FC<{ avatar?: string; name?: string }> = ({ avatar, name }) => {
+  const [hasError, setHasError] = useState(false);
+  const initial = (name || '?').trim().charAt(0).toUpperCase() || '?';
+
+  if (!avatar || hasError) {
+    return (
+      <div
+        className="w-7 h-7 rounded-full bg-gray-200 flex items-center justify-center text-[11px] font-bold text-gray-700 shrink-0"
+        aria-hidden="true"
+      >
+        {initial}
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={avatar}
+      alt={name || 'Avaliador'}
+      onError={() => setHasError(true)}
+      className="w-7 h-7 rounded-full object-cover shrink-0"
+    />
+  );
+};
+
 export const PlaceDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
@@ -69,6 +130,16 @@ export const PlaceDetailPage: React.FC = () => {
   const [reviewSuccess, setReviewSuccess] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const hasTrackedReviewStart = useRef(false);
+  const fetchSeqRef = useRef(0);
+  const reviewSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (reviewSuccessTimerRef.current) {
+        clearTimeout(reviewSuccessTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleReviewStart = () => {
     if (hasTrackedReviewStart.current || !place) return;
@@ -80,6 +151,7 @@ export const PlaceDetailPage: React.FC = () => {
   };
 
   const loadPlaceDetail = (placeSlug: string) => {
+    const seq = ++fetchSeqRef.current;
     setIsLoading(true);
     setHasError(false);
     setDiagnostic(undefined);
@@ -87,6 +159,7 @@ export const PlaceDetailPage: React.FC = () => {
     placesApi
       .getBySlug(placeSlug)
       .then((data) => {
+        if (seq !== fetchSeqRef.current) return;
         if (!data) {
           setErrorMessage('Local não encontrado no Kariri.app (404).');
           setHasError(true);
@@ -110,17 +183,30 @@ export const PlaceDetailPage: React.FC = () => {
         });
 
         // Load similar places
-        placesApi.getSimilar(data.id, data.category_slug).then(setSimilarPlaces).catch(() => {});
+        placesApi
+          .getSimilar(data.id, data.category_slug)
+          .then((sim) => {
+            if (seq === fetchSeqRef.current) setSimilarPlaces(sim);
+          })
+          .catch(() => {});
 
         // Load events happening at this place
-        eventsApi.getAll().then((evList) => {
-          const matched = evList.filter(
-            (e) => e.place_id === data.id || (e.place_name && e.place_name.toLowerCase().includes(data.name.toLowerCase()))
-          );
-          setPlaceEvents(matched);
-        }).catch(() => {});
+        eventsApi
+          .getAll()
+          .then((evList) => {
+            if (seq !== fetchSeqRef.current) return;
+            const placeNameLower = (data.name || '').trim().toLowerCase();
+            const matched = evList.filter(
+              (e) =>
+                e.place_id === data.id ||
+                Boolean(placeNameLower && e.place_name && e.place_name.toLowerCase().includes(placeNameLower))
+            );
+            setPlaceEvents(matched);
+          })
+          .catch(() => {});
       })
       .catch((err: unknown) => {
+        if (seq !== fetchSeqRef.current) return;
         setHasError(true);
         if (err instanceof ApiError) {
           setErrorMessage(err.userFriendlyMessage);
@@ -132,7 +218,11 @@ export const PlaceDetailPage: React.FC = () => {
           setErrorMessage('Não foi possível conectar com o servidor da API.');
         }
       })
-      .finally(() => setIsLoading(false));
+      .finally(() => {
+        if (seq === fetchSeqRef.current) {
+          setIsLoading(false);
+        }
+      });
   };
 
   useEffect(() => {
@@ -217,7 +307,10 @@ export const PlaceDetailPage: React.FC = () => {
       );
       setReviewComment('');
       setReviewSuccess(true);
-      setTimeout(() => setReviewSuccess(false), 4500);
+      if (reviewSuccessTimerRef.current) {
+        clearTimeout(reviewSuccessTimerRef.current);
+      }
+      reviewSuccessTimerRef.current = setTimeout(() => setReviewSuccess(false), 4500);
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 403) {
         setReviewError('Acesso restrito: Confirme seu endereço de e-mail para publicar avaliações.');
@@ -232,6 +325,12 @@ export const PlaceDetailPage: React.FC = () => {
       setIsSubmittingReview(false);
     }
   };
+
+  const galleryImages = useMemo(() => {
+    if (!place) return [];
+    if (place.images && place.images.length > 0) return place.images;
+    return place.cover_image ? [place.cover_image] : [];
+  }, [place]);
 
   if (isLoading) {
     return (
@@ -259,6 +358,40 @@ export const PlaceDetailPage: React.FC = () => {
     );
   }
 
+  const canAddGalleryPhoto = Boolean(user?.role === 'admin' || USE_MOCK_DATA);
+  const whatsappUrl = getWhatsAppUrl(place.whatsapp, place.name);
+  const instagramHandle = getInstagramHandle(place.instagram);
+  const safeWebsiteUrl = getSafeHttpUrl(place.website);
+
+  const handleAddGalleryPhoto = async (photo: GalleryPhotoItem) => {
+    if (!place) return;
+    const baseImages =
+      place.images && place.images.length > 0
+        ? place.images
+        : place.cover_image
+        ? [place.cover_image]
+        : [];
+    const nextImages = Array.from(new Set([...baseImages, photo.url]));
+    const nextCover = place.cover_image && !place.cover_image.startsWith('/placeholders/')
+      ? place.cover_image
+      : photo.url;
+
+    const updated = await placesApi.update(place.id, {
+      images: nextImages,
+      cover_image: nextCover,
+    });
+
+    setPlace((prev) =>
+      prev
+        ? {
+            ...prev,
+            cover_image: updated.cover_image || nextCover,
+            images: updated.images && updated.images.length > 0 ? updated.images : nextImages,
+          }
+        : prev
+    );
+  };
+
   return (
     <div className="max-w-4xl mx-auto px-4 py-4 space-y-6 pb-24 sm:pb-28 md:pb-12 animate-in fade-in duration-300">
       {/* 1. Top Action Bar */}
@@ -277,10 +410,11 @@ export const PlaceDetailPage: React.FC = () => {
 
       {/* 2. Photo Gallery & Lightbox */}
       <ImageGallery
-        images={place.images && place.images.length > 0 ? place.images : (place.cover_image ? [place.cover_image] : [])}
+        images={galleryImages}
         placeName={place.name}
         categoryName={place.category_name}
         categorySlug={place.category_slug}
+        onAddCommunityPhoto={canAddGalleryPhoto ? handleAddGalleryPhoto : undefined}
       />
 
       {/* 3. Primary Header Info */}
@@ -338,9 +472,9 @@ export const PlaceDetailPage: React.FC = () => {
             </div>
           )}
 
-          {place.whatsapp && (
+          {whatsappUrl && (
             <a
-              href={`https://wa.me/${place.whatsapp}?text=${encodeURIComponent(`Olá! Encontrei o ${place.name} no Kariri.app.`)}`}
+              href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => {
@@ -447,9 +581,6 @@ export const PlaceDetailPage: React.FC = () => {
                   />
                   <span>{place.is_open_now ? 'Aberto agora' : 'Fechado no momento'}</span>
                 </span>
-                <span className="text-[11px] text-gray-500">
-                  {place.is_open_now ? '· fecha às 22:00' : '· abre amanhã às 08:00'}
-                </span>
               </div>
             </div>
           </div>
@@ -484,9 +615,9 @@ export const PlaceDetailPage: React.FC = () => {
             <Instagram className="w-4 h-4 text-pink-600 shrink-0 mt-0.5" />
             <div>
               <p className="font-bold text-gray-800">Instagram</p>
-              {place.instagram ? (
+              {instagramHandle ? (
                 <a
-                  href={`https://instagram.com/${place.instagram.replace('@', '')}`}
+                  href={`https://instagram.com/${encodeURIComponent(instagramHandle)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-pink-600 font-semibold hover:underline mt-0.5 inline-block"
@@ -504,9 +635,9 @@ export const PlaceDetailPage: React.FC = () => {
             <Globe className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
             <div className="min-w-0">
               <p className="font-bold text-gray-800">Website Oficial</p>
-              {place.website ? (
+              {safeWebsiteUrl ? (
                 <a
-                  href={place.website}
+                  href={safeWebsiteUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => {
@@ -542,17 +673,18 @@ export const PlaceDetailPage: React.FC = () => {
               <Accessibility className="w-4 h-4 text-[#DE1F2A]" />
               <span>Acessibilidade</span>
             </div>
-            <ul className="text-xs text-gray-600 space-y-1">
-              {(place.accessibility && place.accessibility.length > 0
-                ? place.accessibility
-                : ['Rampa de acesso', 'Banheiro adaptado', 'Espaço amplo e plano']
-              ).map((item, idx) => (
-                <li key={idx} className="flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
+            {place.accessibility && place.accessibility.length > 0 ? (
+              <ul className="text-xs text-gray-600 space-y-1">
+                {place.accessibility.map((item, idx) => (
+                  <li key={idx} className="flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-gray-400 italic">Informação ausente</p>
+            )}
           </div>
 
           {/* Estacionamento */}
@@ -561,17 +693,18 @@ export const PlaceDetailPage: React.FC = () => {
               <Car className="w-4 h-4 text-blue-600" />
               <span>Estacionamento</span>
             </div>
-            <ul className="text-xs text-gray-600 space-y-1">
-              {(place.parking && place.parking.length > 0
-                ? place.parking
-                : ['Estacionamento fácil na rua', 'Bicicletário']
-              ).map((item, idx) => (
-                <li key={idx} className="flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
+            {place.parking && place.parking.length > 0 ? (
+              <ul className="text-xs text-gray-600 space-y-1">
+                {place.parking.map((item, idx) => (
+                  <li key={idx} className="flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-gray-400 italic">Informação ausente</p>
+            )}
           </div>
 
           {/* Formas de Pagamento */}
@@ -580,17 +713,18 @@ export const PlaceDetailPage: React.FC = () => {
               <CreditCard className="w-4 h-4 text-amber-600" />
               <span>Formas de Pagamento</span>
             </div>
-            <ul className="text-xs text-gray-600 space-y-1">
-              {(place.payment_methods && place.payment_methods.length > 0
-                ? place.payment_methods
-                : ['Pix aceito', 'Cartão de Débito e Crédito', 'Dinheiro']
-              ).map((item, idx) => (
-                <li key={idx} className="flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
+            {place.payment_methods && place.payment_methods.length > 0 ? (
+              <ul className="text-xs text-gray-600 space-y-1">
+                {place.payment_methods.map((item, idx) => (
+                  <li key={idx} className="flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-gray-400 italic">Informação ausente</p>
+            )}
           </div>
         </div>
       </div>
@@ -869,14 +1003,7 @@ export const PlaceDetailPage: React.FC = () => {
               <div key={rev.id} className="pt-3 first:pt-0 space-y-1.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <img
-                      src={
-                        rev.user_avatar ||
-                        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=80&q=80'
-                      }
-                      alt={rev.user_name}
-                      className="w-7 h-7 rounded-full object-cover"
-                    />
+                    <ReviewerAvatar avatar={rev.user_avatar} name={rev.user_name} />
                     <span className="text-xs font-bold text-gray-800">{rev.user_name}</span>
                     {rev.status === 'pending' && (
                       <span className="text-[10px] bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full font-semibold">
@@ -971,9 +1098,9 @@ export const PlaceDetailPage: React.FC = () => {
           </div>
         )}
 
-        {place.whatsapp && (
+        {whatsappUrl && (
           <a
-            href={`https://wa.me/${place.whatsapp}?text=${encodeURIComponent(`Olá! Encontrei o ${place.name} no Kariri.app.`)}`}
+            href={whatsappUrl}
             target="_blank"
             rel="noopener noreferrer"
             onClick={() => {

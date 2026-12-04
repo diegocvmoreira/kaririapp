@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Shield, Lock, FileText, CheckCircle2, RotateCcw, AlertTriangle, Mail } from 'lucide-react';
 import {
@@ -24,6 +24,23 @@ export const LegalPrivacyPage: React.FC = () => {
     marketing: false,
   });
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current) {
+        clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showTemporaryFeedback = (message: string) => {
+    if (feedbackTimerRef.current) {
+      clearTimeout(feedbackTimerRef.current);
+    }
+    setSuccessMessage(message);
+    feedbackTimerRef.current = setTimeout(() => setSuccessMessage(null), 4000);
+  };
 
   useEffect(() => {
     if (location.pathname === '/cookies') {
@@ -48,15 +65,13 @@ export const LegalPrivacyPage: React.FC = () => {
       analytics: consentPrefs.analytics,
       marketing: consentPrefs.marketing,
     }, 'legal_privacy_page');
-    setSuccessMessage('Suas preferências de privacidade foram atualizadas com sucesso.');
-    setTimeout(() => setSuccessMessage(null), 4000);
+    showTemporaryFeedback('Suas preferências de privacidade foram atualizadas com sucesso.');
   };
 
   const handleRevokeAll = () => {
     const updated = revokeOptionalConsent();
     setConsentPrefs(updated.preferences);
-    setSuccessMessage('Todos os cookies opcionais foram revogados.');
-    setTimeout(() => setSuccessMessage(null), 4000);
+    showTemporaryFeedback('Todos os cookies opcionais foram revogados.');
   };
 
   return (
