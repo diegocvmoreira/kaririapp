@@ -178,8 +178,8 @@ export const AdminDashboardPage: React.FC = () => {
     const seq = ++loadSeqRef.current;
     setIsLoading(true);
     Promise.allSettled([
-      placesApi.getAll(),
-      eventsApi.getAll(),
+      placesApi.getAdminAll(),
+      eventsApi.getAdminAll(),
       businessClaimsApi.getAll(),
       usersApi.getAll(),
       citiesApi.getAll(),

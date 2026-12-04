@@ -91,6 +91,15 @@ export const placesApi = {
     return places;
   },
 
+  async getAdminAll(): Promise<Place[]> {
+    if (USE_MOCK_DATA) return [...mockPlaces];
+    const response = await apiClient<unknown>('/admin/places');
+    const list = Array.isArray(response)
+      ? response
+      : (response as { data?: unknown[] })?.data || [];
+    return list.map((item) => mapApiPlaceToPlace(item as ApiPlaceRaw));
+  },
+
   /**
    * 2. placesApi.getFeatured
    * Obtém locais destacados reais. Evita colisão com a rota /places/{slug}.

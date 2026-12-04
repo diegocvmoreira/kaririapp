@@ -181,6 +181,15 @@ export const eventsApi = {
     return adapted;
   },
 
+  async getAdminAll(): Promise<EventItem[]> {
+    if (USE_MOCK_DATA) return [...mockEvents];
+    const response = await apiClient<unknown>('/admin/events');
+    const list = Array.isArray(response)
+      ? response
+      : (response as { data?: unknown[] })?.data || [];
+    return list.map((item) => adaptEvent(item as Record<string, unknown>));
+  },
+
   /**
    * 2. eventsApi.getFeatured
    * Retorna eventos destacados na página inicial ou destaques de agenda.
