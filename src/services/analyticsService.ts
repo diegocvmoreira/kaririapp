@@ -51,6 +51,80 @@ const FORBIDDEN_PII_KEYS = new Set([
   'claim_notes',
 ]);
 
+// Parâmetros de query sensíveis que nunca devem vazar para telemetria
+const SENSITIVE_QUERY_PARAMS = new Set([
+  'token',
+  'reset_token',
+  'auth_token',
+  'access_token',
+  'refresh_token',
+  'id_token',
+  'email',
+  'e-mail',
+  'mail',
+  'password',
+  'senha',
+  'code',
+  'signature',
+  'expires',
+  'hash',
+  'secret',
+  'key',
+  'cpf',
+  'cnpj',
+  'phone',
+  'telefone',
+  'bearer',
+]);
+
+/**
+ * Extrai apenas o pathname limpo (sem query string nem fragmento hash)
+ */
+export function sanitizeAnalyticsPath(rawPath: string): string {
+  const trimmed = (rawPath || '').trim();
+  if (!trimmed) return '/';
+
+  try {
+    const parsed = new URL(trimmed, 'https://kariri.local');
+    return parsed.pathname || '/';
+  } catch {
+    return trimmed.split(/[?#]/)[0] || '/';
+  }
+}
+
+/**
+ * Remove parâmetros sensíveis e fragmentos de URLs ou caminhos antes do envio ao analytics
+ */
+export function sanitizeAnalyticsUrl(rawUrl: string): string {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return '';
+
+  const isAbsolute = /^https?:\/\//i.test(trimmed);
+
+  try {
+    const parsed = new URL(trimmed, 'https://kariri.local');
+    parsed.hash = '';
+
+    for (const [paramKey, paramValue] of Array.from(parsed.searchParams.entries())) {
+      const lowerKey = paramKey.toLowerCase();
+      const lowerValue = paramValue.toLowerCase();
+      if (
+        SENSITIVE_QUERY_PARAMS.has(lowerKey) ||
+        FORBIDDEN_PII_KEYS.has(lowerKey) ||
+        ((lowerValue.includes('@') || lowerValue.includes('%40')) && lowerValue.includes('.'))
+      ) {
+        parsed.searchParams.delete(paramKey);
+      }
+    }
+
+    const search = parsed.searchParams.toString();
+    const suffix = search ? `?${search}` : '';
+    return isAbsolute ? `${parsed.origin}${parsed.pathname}${suffix}` : `${parsed.pathname}${suffix}`;
+  } catch {
+    return trimmed.split(/[?#]/)[0] || '/';
+  }
+}
+
 /**
  * Sanitizador estrito que remove qualquer chave ou padrão de PII de objetos de analytics
  */
@@ -61,7 +135,7 @@ export function sanitizeAnalyticsPayload<T extends Record<string, unknown>>(data
     const keyLower = key.toLowerCase();
 
     // Rejeita qualquer chave na lista proibida
-    if (FORBIDDEN_PII_KEYS.has(keyLower)) {
+    if (FORBIDDEN_PII_KEYS.has(keyLower) || SENSITIVE_QUERY_PARAMS.has(keyLower)) {
       continue;
     }
 
@@ -69,18 +143,24 @@ export function sanitizeAnalyticsPayload<T extends Record<string, unknown>>(data
       continue;
     }
 
-    // Se o valor for string, verificar padrões óbvios de e-mail ou tokens
+    // Se o valor for string, verificar padrões óbvios de e-mail, telefones ou URLs com query sensível
     if (typeof val === 'string') {
-      // Rejeita strings que parecem e-mails
-      if (val.includes('@') && val.includes('.')) {
+      const trimmed = val.trim();
+      const isUrlOrPath = trimmed.startsWith('/') || /^https?:\/\//i.test(trimmed);
+      const cleaned = isUrlOrPath ? sanitizeAnalyticsUrl(trimmed) : val;
+      const cleanedLower = cleaned.toLowerCase();
+
+      // Rejeita strings que parecem e-mails (inclusive codificados em URL)
+      if ((cleanedLower.includes('@') || cleanedLower.includes('%40')) && cleanedLower.includes('.')) {
         continue;
       }
       // Rejeita telefones longos
-      if (val.replace(/\D/g, '').length >= 10 && !isNaN(Number(val.replace(/\D/g, '')))) {
+      if (cleaned.replace(/\D/g, '').length >= 10 && !isNaN(Number(cleaned.replace(/\D/g, '')))) {
         continue;
       }
+
       // Limita tamanho para evitar payloads volumosos de texto livre
-      sanitized[key] = val.slice(0, 100);
+      sanitized[key] = cleaned.slice(0, 100);
     } else if (typeof val === 'number' || typeof val === 'boolean') {
       sanitized[key] = val;
     } else if (typeof val === 'object' && !Array.isArray(val)) {
@@ -216,13 +296,19 @@ export class AnalyticsService {
   }
 
   /**
-   * Dispara page_view em navegação SPA
+   * Dispara page_view em navegação SPA usando apenas pathname sanitizado
    */
   public trackPageView(path: string, title: string): void {
+    const safePath = sanitizeAnalyticsPath(path);
+    const safeLocation =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}${sanitizeAnalyticsPath(window.location.pathname)}`
+        : '';
+
     this.track('page_view', {
-      page_path: path,
+      page_path: safePath,
       page_title: title,
-      page_location: typeof window !== 'undefined' ? window.location.href : '',
+      page_location: safeLocation,
     });
   }
 

@@ -7,13 +7,11 @@ import { Lock, ArrowRight, ArrowLeft, CheckCircle2, AlertCircle, RefreshCw } fro
 import { PasswordRequirements } from '../components/auth/PasswordRequirements';
 
 export const ResetPasswordPage: React.FC = () => {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
-  const token = searchParams.get('token') || '';
-  const emailParam = searchParams.get('email') || '';
-
-  const [email, setEmail] = useState(emailParam);
+  const [token, setToken] = useState(() => searchParams.get('token') || '');
+  const [email, setEmail] = useState(() => searchParams.get('email') || '');
   const [password, setPassword] = useState('');
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -21,6 +19,25 @@ export const ResetPasswordPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState('');
   const [isTokenExpired, setIsTokenExpired] = useState(false);
   const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const urlToken = searchParams.get('token');
+    const urlEmail = searchParams.get('email');
+
+    if (urlToken) {
+      setToken(urlToken);
+    }
+    if (urlEmail) {
+      setEmail(urlEmail);
+    }
+
+    if (urlToken || urlEmail) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('token');
+      nextParams.delete('email');
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     setPageMeta({
