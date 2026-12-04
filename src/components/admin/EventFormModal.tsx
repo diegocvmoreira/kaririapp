@@ -43,6 +43,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
   const [organizer, setOrganizer] = useState('');
   const [description, setDescription] = useState('');
   const [coverImage, setCoverImage] = useState('');
+  const [galleryImages, setGalleryImages] = useState<string[]>([]);
   const [status, setStatus] = useState<EntityStatus>('published');
   const [isFeatured, setIsFeatured] = useState(false);
 
@@ -79,6 +80,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
       setOrganizer(event.organizer || '');
       setDescription(event.description || '');
       setCoverImage(event.cover_image || '');
+      setGalleryImages(event.cover_image ? [event.cover_image] : []);
       setStatus(event.status || 'published');
       setIsFeatured(!!event.is_featured);
     } else {
@@ -99,6 +101,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
       setOrganizer('Secretaria de Cultura / Produção Independente');
       setDescription('');
       setCoverImage('');
+      setGalleryImages([]);
       setStatus('published');
       setIsFeatured(false);
     }
@@ -520,6 +523,8 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
             <PhotoUploadSection
               coverImage={coverImage}
               onChangeCoverImage={setCoverImage}
+              galleryImages={galleryImages}
+              onChangeGalleryImages={setGalleryImages}
               categoryName={categories.find((c) => c.id === Number(categoryId))?.name || 'Cultura & Arte'}
               categorySlug={categories.find((c) => c.id === Number(categoryId))?.slug || 'cultura'}
               placeName={title}

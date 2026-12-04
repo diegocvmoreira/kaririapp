@@ -59,18 +59,14 @@ export const PhotoUploadSection: React.FC<PhotoUploadSectionProps> = ({
   );
 
   const appendPhotoUrl = (url: string) => {
+    const validGallery = (galleryImages || []).filter((p) => /^https?:\/\//i.test(p));
     if (!coverImage || !/^https?:\/\//i.test(coverImage)) {
       onChangeCoverImage(url);
       if (onChangeGalleryImages) {
-        onChangeGalleryImages([url]);
+        onChangeGalleryImages(Array.from(new Set([url, ...validGallery])));
       }
     } else {
-      const nextGallery = Array.from(
-        new Set([
-          ...(galleryImages || []).filter((p) => /^https?:\/\//i.test(p)),
-          url,
-        ])
-      );
+      const nextGallery = Array.from(new Set([coverImage, ...validGallery, url]));
       if (onChangeGalleryImages) {
         onChangeGalleryImages(nextGallery);
       }
@@ -101,7 +97,15 @@ export const PhotoUploadSection: React.FC<PhotoUploadSectionProps> = ({
 
     setIsUploading(true);
     onUploadingChange?.(true);
-    let successCount = 0;
+
+    let currentCover = coverImage && /^https?:\/\//i.test(coverImage.trim()) ? coverImage.trim() : '';
+    let currentGallery = Array.from(
+      new Set(
+        [currentCover, ...(galleryImages || [])].filter(
+          (p): p is string => Boolean(p) && /^https?:\/\//i.test(p.trim())
+        )
+      )
+    );
 
     try {
       for (let i = 0; i < toProcess.length; i++) {
@@ -115,16 +119,27 @@ export const PhotoUploadSection: React.FC<PhotoUploadSectionProps> = ({
         const uploaded = await uploadImage(optimizedFile);
 
         if (uploaded?.url) {
-          appendPhotoUrl(uploaded.url);
-          successCount++;
+          const uploadedUrl = uploaded.url.trim();
+          if (!currentCover) {
+            currentCover = uploadedUrl;
+            onChangeCoverImage(uploadedUrl);
+          }
+          currentGallery = Array.from(new Set([...currentGallery, uploadedUrl]));
+          if (onChangeGalleryImages) {
+            onChangeGalleryImages(currentGallery);
+          }
+        } else {
+          throw new Error('O servidor não retornou a URL da imagem enviada.');
         }
       }
 
       setUploadStatus('');
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Falha no upload de imagem:', err);
+      const errObj = err as { message?: string; userFriendlyMessage?: string };
       setErrorMsg(
-        err?.message ||
+        errObj?.message ||
+          errObj?.userFriendlyMessage ||
           'Não foi possível enviar a imagem. Verifique sua conexão e tente novamente.'
       );
     } finally {

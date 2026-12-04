@@ -4,12 +4,25 @@
 import { diagnoseApiIssue, ApiDiagnosticReport, logFetchDiagnostics } from './diagnostics';
 import { analytics } from '../analyticsService';
 
+const OFFICIAL_API_BASE_URL = 'https://api.kariri.app.br/api';
+
 function resolveApiBaseUrl(): string {
   const envUrl = import.meta.env.VITE_API_BASE_URL;
   if (typeof envUrl === 'string' && envUrl.trim() !== '') {
-    return envUrl.trim().replace(/\/+$/, '');
+    const normalized = envUrl.trim().replace(/\/+$/, '');
+    try {
+      const parsed = new URL(normalized);
+      if (parsed.hostname === 'api.kariri.app.br') {
+        return normalized;
+      }
+      if (parsed.hostname !== 'kariri.app.br' && parsed.hostname !== 'www.kariri.app.br') {
+        return normalized;
+      }
+    } catch {
+      // Ignora URL malformada e utiliza o endpoint oficial
+    }
   }
-  return 'https://api.kariri.app.br/api';
+  return OFFICIAL_API_BASE_URL;
 }
 
 export const API_BASE_URL = resolveApiBaseUrl();

@@ -21,11 +21,14 @@ export async function prepareImageForUpload(
     initialQuality: 0.82,
   });
 
+  const outputType = compressed.type || 'image/webp';
+  const ext = outputType.split('/')[1]?.replace('jpeg', 'jpg') || 'webp';
+
   return new File(
     [compressed],
-    `${file.name.replace(/\.[^/.]+$/, '')}.webp`,
+    `${file.name.replace(/\.[^/.]+$/, '')}.${ext}`,
     {
-      type: 'image/webp',
+      type: outputType,
       lastModified: Date.now(),
     }
   );
