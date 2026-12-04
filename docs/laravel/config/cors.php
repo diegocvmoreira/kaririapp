@@ -26,6 +26,7 @@ return [
         // Ambientes de Preview e Staging do Google Cloud Run / AI Studio
         'https://ais-dev-4ayuyalyppe566cqnqe7u7-631265259379.us-east1.run.app',
         'https://ais-pre-4ayuyalyppe566cqnqe7u7-631265259379.us-east1.run.app',
+        'https://aistudio.google.com',
         // Desenvolvimento local
         'http://localhost:3000',
         'http://localhost:5173',
