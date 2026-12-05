@@ -466,8 +466,9 @@ export const PlaceFormModal: React.FC<PlaceFormModalProps> = ({
                   className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#DE1F2A]"
                 >
                   <option value="published">Publicado</option>
-                  <option value="draft">Rascunho</option>
                   <option value="pending">Pendente de Revisão</option>
+                  <option value="draft">Rascunho</option>
+                  <option value="rejected">Rejeitado</option>
                   <option value="archived">Arquivado</option>
                 </select>
               </div>

@@ -157,11 +157,20 @@ export const eventsApi = {
     const url = queryParams.toString() ? `/events?${queryParams.toString()}` : '/events';
     const response = await apiClient<unknown>(url);
 
-    const list = Array.isArray(response)
+    const rawList = Array.isArray(response)
       ? response
-      : (response as { data?: unknown[] })?.data || [];
+      : Array.isArray((response as { data?: unknown[] })?.data)
+      ? (response as { data: unknown[] }).data
+      : Array.isArray((response as { data?: { data?: unknown[] } })?.data?.data)
+      ? (response as { data: { data: unknown[] } }).data.data
+      : [];
 
-    let adapted = list.map((item) => adaptEvent(item as Record<string, unknown>));
+    const publicList = rawList.filter((item) => {
+      const st = String((item as Record<string, unknown>)?.status || '').toLowerCase();
+      return !st || st === 'published';
+    });
+
+    let adapted = publicList.map((item) => adaptEvent(item as Record<string, unknown>));
 
     if (filters.city_slug && filters.city_slug !== 'all') {
       adapted = adapted.filter((e) => e.city_slug === filters.city_slug);
@@ -186,7 +195,11 @@ export const eventsApi = {
     const response = await apiClient<unknown>('/admin/events');
     const list = Array.isArray(response)
       ? response
-      : (response as { data?: unknown[] })?.data || [];
+      : Array.isArray((response as { data?: unknown[] })?.data)
+      ? (response as { data: unknown[] }).data
+      : Array.isArray((response as { data?: { data?: unknown[] } })?.data?.data)
+      ? (response as { data: { data: unknown[] } }).data.data
+      : [];
     return list.map((item) => adaptEvent(item as Record<string, unknown>));
   },
 
@@ -246,7 +259,7 @@ export const eventsApi = {
   },
 
   filterMockEvents(filters?: EventFilters): EventItem[] {
-    let events = [...mockEvents];
+    let events = mockEvents.filter((e) => !e.status || e.status === 'published');
 
     if (filters?.city_slug && filters.city_slug !== 'all') {
       events = events.filter((e) => e.city_slug === filters.city_slug);

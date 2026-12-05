@@ -99,6 +99,8 @@ export const ProfilePage: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
   const [actionErrorMessage, setActionErrorMessage] = useState<string | null>(null);
+  const [avatarLoadError, setAvatarLoadError] = useState(false);
+  const [avatarRetryCount, setAvatarRetryCount] = useState(0);
 
   const avatarFileInputRef = useRef<HTMLInputElement>(null);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -132,6 +134,7 @@ export const ProfilePage: React.FC = () => {
     if (user) {
       setNameInput(user.name || '');
       setAvatarInput(user.avatar || '');
+      setAvatarLoadError(false);
       setEmailInput(user.email || '');
       setEditBirthCityId(user.birth_city_id ?? null);
       setEditBirthCityName(user.birth_city_name ?? '');
@@ -188,6 +191,8 @@ export const ProfilePage: React.FC = () => {
       if (uploaded?.url) {
         await updateProfile({ avatar: uploaded.url });
         setAvatarInput(uploaded.url);
+        setAvatarLoadError(false);
+        setAvatarRetryCount(0);
         showSuccessFeedback('Foto de perfil atualizada com sucesso!');
       } else {
         throw new Error('Servidor não retornou a URL da imagem.');
@@ -391,20 +396,64 @@ export const ProfilePage: React.FC = () => {
         </div>
       )}
 
+      {avatarLoadError && (avatarInput || user?.avatar) && (
+        <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2 animate-in fade-in">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
+            <span className="font-semibold">
+              Não foi possível carregar sua foto de perfil pela URL salva. Você pode tentar novamente ou enviar uma nova imagem.
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setAvatarLoadError(false);
+                setAvatarRetryCount((c) => c + 1);
+              }}
+              className="px-2.5 py-1 rounded-xl bg-white border border-amber-300 text-amber-800 hover:bg-amber-100 font-bold text-[11px] transition"
+            >
+              Tentar novamente
+            </button>
+            <button
+              type="button"
+              onClick={() => avatarFileInputRef.current?.click()}
+              className="px-2.5 py-1 rounded-xl bg-[#DE1F2A] text-white hover:bg-[#C51620] font-bold text-[11px] transition"
+            >
+              Enviar outra
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Cartão de Cabeçalho do Perfil (Com foto, dados e papel) */}
       <div className="bg-white rounded-3xl p-6 sm:p-7 border border-gray-100 shadow-xs flex flex-col sm:flex-row items-center sm:items-start justify-between gap-5">
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 text-center sm:text-left">
           {/* Avatar com ação de troca */}
           <div className="relative group shrink-0">
-            <img
-              src={
-                avatarInput ||
-                user?.avatar ||
-                `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.name || 'Visitante')}&background=DE1F2A&color=fff&size=128`
-              }
-              alt={user?.name || 'Usuário'}
-              className="w-20 h-20 sm:w-22 sm:h-22 rounded-full object-cover ring-4 ring-[#DE1F2A]/10 shadow-sm"
-            />
+            {(() => {
+              const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.name || 'Visitante')}&background=DE1F2A&color=fff&size=128`;
+              const rawAvatar = avatarInput || user?.avatar || '';
+              const activeAvatarSrc =
+                !avatarLoadError && rawAvatar
+                  ? avatarRetryCount > 0
+                    ? `${rawAvatar}${rawAvatar.includes('?') ? '&' : '?'}retry=${avatarRetryCount}`
+                    : rawAvatar
+                  : fallbackAvatar;
+              return (
+                <img
+                  key={`${activeAvatarSrc}-${avatarRetryCount}`}
+                  src={activeAvatarSrc}
+                  alt={user?.name || 'Usuário'}
+                  onError={() => {
+                    if (rawAvatar && !avatarLoadError) {
+                      setAvatarLoadError(true);
+                    }
+                  }}
+                  className="w-20 h-20 sm:w-22 sm:h-22 rounded-full object-cover ring-4 ring-[#DE1F2A]/10 shadow-sm"
+                />
+              );
+            })()}
             {isAuthenticated && (
               <button
                 type="button"

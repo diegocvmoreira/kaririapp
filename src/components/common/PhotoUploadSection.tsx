@@ -9,6 +9,7 @@ import {
   AlertCircle,
   Loader2,
   CheckCircle2,
+  RefreshCw,
 } from 'lucide-react';
 import { PlacePhotoPlaceholder } from './PlacePhotoPlaceholder';
 import { prepareImageForUpload } from '../../utils/prepareImageForUpload';
@@ -45,6 +46,8 @@ export const PhotoUploadSection: React.FC<PhotoUploadSectionProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string>('');
+  const [brokenUrls, setBrokenUrls] = useState<Record<string, boolean>>({});
+  const [retryVersions, setRetryVersions] = useState<Record<string, number>>({});
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -191,6 +194,12 @@ export const PhotoUploadSection: React.FC<PhotoUploadSectionProps> = ({
   };
 
   const handleRemovePhoto = (photoUrl: string) => {
+    setBrokenUrls((prev) => {
+      if (!prev[photoUrl]) return prev;
+      const next = { ...prev };
+      delete next[photoUrl];
+      return next;
+    });
     const remaining = allPhotos.filter((p) => p !== photoUrl);
     if (photoUrl === coverImage) {
       onChangeCoverImage(remaining[0] || '');
@@ -198,6 +207,12 @@ export const PhotoUploadSection: React.FC<PhotoUploadSectionProps> = ({
     if (onChangeGalleryImages) {
       onChangeGalleryImages(remaining);
     }
+  };
+
+  const handleRetryImage = (photoUrl: string) => {
+    setBrokenUrls((prev) => ({ ...prev, [photoUrl]: false }));
+    setRetryVersions((prev) => ({ ...prev, [photoUrl]: (prev[photoUrl] || 0) + 1 }));
+    setErrorMsg(null);
   };
 
   return (
@@ -392,52 +407,99 @@ export const PhotoUploadSection: React.FC<PhotoUploadSectionProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
             {allPhotos.map((photo, idx) => {
               const isCover = photo === coverImage;
+              const isBroken = Boolean(brokenUrls[photo]);
+              const retryKey = retryVersions[photo] || 0;
+              const imgSrc = retryKey > 0
+                ? `${photo}${photo.includes('?') ? '&' : '?'}retry=${retryKey}`
+                : photo;
+
               return (
                 <div
-                  key={idx}
+                  key={`${photo}-${idx}`}
                   className={`group relative aspect-[4/3] rounded-2xl overflow-hidden border-2 bg-gray-100 transition shadow-2xs ${
-                    isCover
+                    isBroken
+                      ? 'border-red-300 bg-red-50'
+                      : isCover
                       ? 'border-[#DE1F2A] ring-2 ring-[#DE1F2A]/30'
                       : 'border-gray-200 hover:border-gray-300'
                   }`}
                 >
-                  <img
-                    src={photo}
-                    alt={`Foto ${idx + 1}`}
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    loading="lazy"
-                  />
+                  {isBroken ? (
+                    <div className="w-full h-full flex flex-col items-center justify-center p-2.5 text-center gap-1.5 bg-red-50">
+                      <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
+                      <span className="text-[10px] font-bold text-red-700 leading-tight">
+                        Falha ao carregar imagem
+                      </span>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleRetryImage(photo)}
+                          className="px-2 py-1 rounded-lg bg-white border border-red-200 text-red-700 hover:bg-red-100 text-[10px] font-bold flex items-center gap-1 transition"
+                        >
+                          <RefreshCw className="w-2.5 h-2.5" />
+                          <span>Tentar novamente</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePhoto(photo)}
+                          className="p-1 rounded-lg bg-red-600 hover:bg-red-700 text-white transition"
+                          title="Remover foto"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <img
+                        key={retryKey}
+                        src={imgSrc}
+                        alt={`Foto ${idx + 1}`}
+                        onLoad={() => {
+                          if (brokenUrls[photo]) {
+                            setBrokenUrls((prev) => ({ ...prev, [photo]: false }));
+                          }
+                        }}
+                        onError={() => {
+                          setBrokenUrls((prev) => ({ ...prev, [photo]: true }));
+                          setErrorMsg('Uma ou mais imagens não puderam ser carregadas pela URL retornada. Você pode tentar novamente ou remover a foto.');
+                        }}
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        loading="lazy"
+                      />
 
-                  {/* Badge de Capa */}
-                  {isCover && (
-                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-black bg-[#DE1F2A] text-white shadow-xs flex items-center gap-1 z-10">
-                      <Star className="w-2.5 h-2.5 fill-white" />
-                      <span>Capa (Destaque)</span>
-                    </span>
+                      {/* Badge de Capa */}
+                      {isCover && (
+                        <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-black bg-[#DE1F2A] text-white shadow-xs flex items-center gap-1 z-10">
+                          <Star className="w-2.5 h-2.5 fill-white" />
+                          <span>Capa (Destaque)</span>
+                        </span>
+                      )}
+
+                      {/* Ações interativas */}
+                      <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 p-2">
+                        {!isCover && (
+                          <button
+                            type="button"
+                            onClick={() => handleSetAsCover(photo)}
+                            className="px-2 py-1 rounded-xl bg-white/90 hover:bg-white text-gray-900 text-[10px] font-bold transition flex items-center gap-1 shadow-sm"
+                            title="Definir como foto de capa"
+                          >
+                            <Star className="w-3 h-3 text-amber-500" />
+                            <span>Definir Capa</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePhoto(photo)}
+                          className="p-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white transition shadow-sm"
+                          title="Remover foto"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </>
                   )}
-
-                  {/* Ações interativas */}
-                  <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 p-2">
-                    {!isCover && (
-                      <button
-                        type="button"
-                        onClick={() => handleSetAsCover(photo)}
-                        className="px-2 py-1 rounded-xl bg-white/90 hover:bg-white text-gray-900 text-[10px] font-bold transition flex items-center gap-1 shadow-sm"
-                        title="Definir como foto de capa"
-                      >
-                        <Star className="w-3 h-3 text-amber-500" />
-                        <span>Definir Capa</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleRemovePhoto(photo)}
-                      className="p-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white transition shadow-sm"
-                      title="Remover foto"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
                 </div>
               );
             })}

@@ -47,11 +47,20 @@ export const placesApi = {
     const url = queryParams.toString() ? `/places?${queryParams.toString()}` : '/places';
     const response = await apiClient<unknown>(url);
 
-    const list = Array.isArray(response)
+    const rawList = Array.isArray(response)
       ? response
-      : (response as { data?: unknown[] })?.data || [];
+      : Array.isArray((response as { data?: unknown[] })?.data)
+      ? (response as { data: unknown[] }).data
+      : Array.isArray((response as { data?: { data?: unknown[] } })?.data?.data)
+      ? (response as { data: { data: unknown[] } }).data.data
+      : [];
 
-    let places = list.map((item) => mapApiPlaceToPlace(item as ApiPlaceRaw));
+    const publicList = rawList.filter((item) => {
+      const st = String((item as ApiPlaceRaw)?.status || '').toLowerCase();
+      return !st || st === 'published';
+    });
+
+    let places = publicList.map((item) => mapApiPlaceToPlace(item as ApiPlaceRaw));
 
     // Aplica filtros em memória caso o backend ainda não suporte todos os query params
     if (filters?.city_slug) {
@@ -96,7 +105,11 @@ export const placesApi = {
     const response = await apiClient<unknown>('/admin/places');
     const list = Array.isArray(response)
       ? response
-      : (response as { data?: unknown[] })?.data || [];
+      : Array.isArray((response as { data?: unknown[] })?.data)
+      ? (response as { data: unknown[] }).data
+      : Array.isArray((response as { data?: { data?: unknown[] } })?.data?.data)
+      ? (response as { data: { data: unknown[] } }).data.data
+      : [];
     return list.map((item) => mapApiPlaceToPlace(item as ApiPlaceRaw));
   },
 
@@ -223,7 +236,7 @@ export const placesApi = {
   },
 
   filterMockPlaces(filters?: SearchFilters): Place[] {
-    let result = [...mockPlaces];
+    let result = mockPlaces.filter((p) => !p.status || p.status === 'published');
 
     if (filters?.city_slug) {
       result = result.filter((p) => p.city_slug === filters.city_slug);

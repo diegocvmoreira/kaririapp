@@ -1,7 +1,7 @@
 // Kariri.app Production Service Worker
 // Estratégias estruturadas por tipo de recurso com isolamento anti-HTML em assets
 
-const SW_VERSION = '2026.1.8';
+const SW_VERSION = '2026.1.9';
 const CACHE_SHELL = `kariri-shell-${SW_VERSION}`;
 const CACHE_ASSETS = `kariri-assets-${SW_VERSION}`;
 const CACHE_API = `kariri-api-core-${SW_VERSION}`;

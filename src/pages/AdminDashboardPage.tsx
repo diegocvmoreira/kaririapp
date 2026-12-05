@@ -57,11 +57,16 @@ const AdminThumbnail: React.FC<{
 }> = ({ src, alt, sizeClass, fallbackIcon }) => {
   const [hasError, setHasError] = useState(false);
 
+  useEffect(() => {
+    setHasError(false);
+  }, [src]);
+
   if (!src || src.startsWith('/placeholders/') || hasError) {
     return (
       <div
         className={`${sizeClass} bg-gray-100 text-gray-400 flex items-center justify-center shrink-0 border border-gray-100`}
         aria-hidden="true"
+        title={hasError ? 'Falha ao carregar imagem' : undefined}
       >
         {fallbackIcon === 'event' ? (
           <Calendar className="w-5 h-5 text-amber-600" />
@@ -84,6 +89,41 @@ const AdminThumbnail: React.FC<{
   );
 };
 
+const getEntityStatusBadge = (status?: EntityStatus) => {
+  switch (status) {
+    case 'published':
+      return {
+        label: 'Publicado',
+        className: 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200',
+      };
+    case 'pending':
+      return {
+        label: 'Pendente',
+        className: 'bg-amber-100 text-amber-800 hover:bg-amber-200',
+      };
+    case 'draft':
+      return {
+        label: 'Rascunho',
+        className: 'bg-gray-100 text-gray-700 hover:bg-gray-200',
+      };
+    case 'rejected':
+      return {
+        label: 'Rejeitado',
+        className: 'bg-red-100 text-red-700 hover:bg-red-200',
+      };
+    case 'archived':
+      return {
+        label: 'Arquivado',
+        className: 'bg-slate-100 text-slate-700 hover:bg-slate-200',
+      };
+    default:
+      return {
+        label: 'Pendente',
+        className: 'bg-amber-100 text-amber-800 hover:bg-amber-200',
+      };
+  }
+};
+
 export const AdminDashboardPage: React.FC = () => {
   const [places, setPlaces] = useState<Place[]>([]);
   const [events, setEvents] = useState<EventItem[]>([]);
@@ -94,15 +134,18 @@ export const AdminDashboardPage: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<'places' | 'events' | 'cities' | 'users' | 'claims' | 'reviews' | 'diagnostics'>('places');
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Search & Filter states
   const [placeSearch, setPlaceSearch] = useState('');
   const [placeCityFilter, setPlaceCityFilter] = useState('all');
+  const [placeStatusFilter, setPlaceStatusFilter] = useState<'all' | EntityStatus>('all');
   const [placePage, setPlacePage] = useState(1);
   const PLACES_PER_PAGE = 8;
 
   const [eventSearch, setEventSearch] = useState('');
   const [eventCityFilter, setEventCityFilter] = useState('all');
+  const [eventStatusFilter, setEventStatusFilter] = useState<'all' | EntityStatus>('all');
   const [eventPage, setEventPage] = useState(1);
   const EVENTS_PER_PAGE = 6;
 
@@ -123,11 +166,11 @@ export const AdminDashboardPage: React.FC = () => {
 
   useEffect(() => {
     setPlacePage(1);
-  }, [placeSearch, placeCityFilter]);
+  }, [placeSearch, placeCityFilter, placeStatusFilter]);
 
   useEffect(() => {
     setEventPage(1);
-  }, [eventSearch, eventCityFilter]);
+  }, [eventSearch, eventCityFilter, eventStatusFilter]);
 
   useEffect(() => {
     setCityPage(1);
@@ -177,6 +220,7 @@ export const AdminDashboardPage: React.FC = () => {
   const loadAllData = () => {
     const seq = ++loadSeqRef.current;
     setIsLoading(true);
+    setLoadError(null);
     Promise.allSettled([
       placesApi.getAdminAll(),
       eventsApi.getAdminAll(),
@@ -186,12 +230,29 @@ export const AdminDashboardPage: React.FC = () => {
       categoriesApi.getAll(),
     ]).then(([placesRes, eventsRes, claimsRes, usersRes, citiesRes, categoriesRes]) => {
       if (seq !== loadSeqRef.current) return;
+      const errors: string[] = [];
+
       if (placesRes.status === 'fulfilled') setPlaces(placesRes.value);
+      else errors.push(`Locais: ${placesRes.reason instanceof Error ? placesRes.reason.message : 'erro desconhecido'}`);
+
       if (eventsRes.status === 'fulfilled') setEvents(eventsRes.value);
+      else errors.push(`Eventos: ${eventsRes.reason instanceof Error ? eventsRes.reason.message : 'erro desconhecido'}`);
+
       if (claimsRes.status === 'fulfilled') setClaims(claimsRes.value);
+      else errors.push(`Reivindicações: ${claimsRes.reason instanceof Error ? claimsRes.reason.message : 'erro desconhecido'}`);
+
       if (usersRes.status === 'fulfilled') setUsers(usersRes.value.users);
+      else errors.push(`Usuários: ${usersRes.reason instanceof Error ? usersRes.reason.message : 'erro desconhecido'}`);
+
       if (citiesRes.status === 'fulfilled') setCities(citiesRes.value);
+      else errors.push(`Cidades: ${citiesRes.reason instanceof Error ? citiesRes.reason.message : 'erro desconhecido'}`);
+
       if (categoriesRes.status === 'fulfilled') setCategories(categoriesRes.value);
+      else errors.push(`Categorias: ${categoriesRes.reason instanceof Error ? categoriesRes.reason.message : 'erro desconhecido'}`);
+
+      if (errors.length > 0) {
+        setLoadError(errors.join(' | '));
+      }
       setIsLoading(false);
     });
   };
@@ -243,7 +304,7 @@ export const AdminDashboardPage: React.FC = () => {
       );
       showFeedback('success', `Status de "${place.name}" alterado para ${nextStatus}.`);
     } catch (err: unknown) {
-      showFeedback('error', 'Falha ao alterar status do local.');
+      showFeedback('error', err instanceof Error ? err.message : 'Falha ao alterar status do local.');
     }
   };
 
@@ -275,7 +336,7 @@ export const AdminDashboardPage: React.FC = () => {
       );
       showFeedback('success', `Status de "${event.title}" alterado para ${nextStatus}.`);
     } catch (err: unknown) {
-      showFeedback('error', 'Falha ao alterar status do evento.');
+      showFeedback('error', err instanceof Error ? err.message : 'Falha ao alterar status do evento.');
     }
   };
 
@@ -299,7 +360,7 @@ export const AdminDashboardPage: React.FC = () => {
       }
       setDeleteTarget(null);
     } catch (err: unknown) {
-      showFeedback('error', 'Falha ao realizar exclusão no backend.');
+      showFeedback('error', err instanceof Error ? err.message : 'Falha ao realizar exclusão no backend.');
     } finally {
       setIsDeleting(false);
     }
@@ -338,8 +399,8 @@ export const AdminDashboardPage: React.FC = () => {
         'success',
         `Cidade "${cityItem.name}" agora está ${updated.is_active ? 'ativa' : 'inativa'}.`
       );
-    } catch {
-      showFeedback('error', 'Falha ao alterar status da cidade.');
+    } catch (err: unknown) {
+      showFeedback('error', err instanceof Error ? err.message : 'Falha ao alterar status da cidade.');
     }
   };
 
@@ -360,7 +421,7 @@ export const AdminDashboardPage: React.FC = () => {
 
       showFeedback('success', `Reivindicação de "${claim.place_name}" aprovada.`);
     } catch (err: unknown) {
-      showFeedback('error', 'Falha ao aprovar reivindicação.');
+      showFeedback('error', err instanceof Error ? err.message : 'Falha ao aprovar reivindicação.');
     }
   };
 
@@ -390,8 +451,8 @@ export const AdminDashboardPage: React.FC = () => {
         prev.map((u) => (u.id === user.id ? { ...u, status: nextStatus } : u))
       );
       showFeedback('success', `Status de ${user.name} alterado para ${nextStatus}.`);
-    } catch {
-      showFeedback('error', 'Falha ao alterar status do usuário.');
+    } catch (err: unknown) {
+      showFeedback('error', err instanceof Error ? err.message : 'Falha ao alterar status do usuário.');
     }
   };
 
@@ -402,8 +463,8 @@ export const AdminDashboardPage: React.FC = () => {
         prev.map((u) => (u.id === user.id ? { ...u, role: newRole } : u))
       );
       showFeedback('success', `Função de ${user.name} alterada para ${newRole}.`);
-    } catch {
-      showFeedback('error', 'Falha ao alterar função do usuário.');
+    } catch (err: unknown) {
+      showFeedback('error', err instanceof Error ? err.message : 'Falha ao alterar função do usuário.');
     }
   };
 
@@ -418,6 +479,9 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
+  const pendingPlacesCount = places.filter((p) => p.status === 'pending').length;
+  const pendingEventsCount = events.filter((e) => e.status === 'pending').length;
+
   // Filtering places
   const filteredPlaces = places.filter((p) => {
     const matchesSearch =
@@ -425,7 +489,9 @@ export const AdminDashboardPage: React.FC = () => {
       p.name.toLowerCase().includes(placeSearch.toLowerCase()) ||
       p.category_name.toLowerCase().includes(placeSearch.toLowerCase());
     const matchesCity = placeCityFilter === 'all' || p.city_slug === placeCityFilter;
-    return matchesSearch && matchesCity;
+    const effectiveStatus = p.status || 'pending';
+    const matchesStatus = placeStatusFilter === 'all' || effectiveStatus === placeStatusFilter;
+    return matchesSearch && matchesCity && matchesStatus;
   });
 
   // Filtering events
@@ -435,7 +501,9 @@ export const AdminDashboardPage: React.FC = () => {
       e.title.toLowerCase().includes(eventSearch.toLowerCase()) ||
       e.category.toLowerCase().includes(eventSearch.toLowerCase());
     const matchesCity = eventCityFilter === 'all' || e.city_slug === eventCityFilter;
-    return matchesSearch && matchesCity;
+    const effectiveStatus = e.status || 'pending';
+    const matchesStatus = eventStatusFilter === 'all' || effectiveStatus === eventStatusFilter;
+    return matchesSearch && matchesCity && matchesStatus;
   });
 
   const totalPlacePages = Math.max(1, Math.ceil(filteredPlaces.length / PLACES_PER_PAGE));
@@ -579,6 +647,26 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Erro de carregamento administrativo (ex.: 401/403/500) */}
+      {loadError && (
+        <div className="p-4 bg-red-50 border border-red-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-red-800">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">Falha ao carregar alguns recursos administrativos</p>
+              <p className="text-[11px] text-red-700 mt-0.5 break-all">{loadError}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={loadAllData}
+            className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shrink-0 self-start sm:self-center transition"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      )}
+
       {/* 1. Indicadores Chave */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="bg-white p-4 rounded-3xl border border-gray-100 shadow-xs flex items-center gap-3">
@@ -635,6 +723,9 @@ export const AdminDashboardPage: React.FC = () => {
         >
           <Building2 className="w-3.5 h-3.5" />
           <span>Gestão de Locais ({places.length})</span>
+          {pendingPlacesCount > 0 && (
+            <span className="w-2 h-2 rounded-full bg-amber-500" title={`${pendingPlacesCount} pendente(s)`} />
+          )}
         </button>
 
         <button
@@ -648,6 +739,9 @@ export const AdminDashboardPage: React.FC = () => {
         >
           <Calendar className="w-3.5 h-3.5" />
           <span>Gestão de Eventos ({events.length})</span>
+          {pendingEventsCount > 0 && (
+            <span className="w-2 h-2 rounded-full bg-amber-500" title={`${pendingEventsCount} pendente(s)`} />
+          )}
         </button>
 
         <button
@@ -770,8 +864,22 @@ export const AdminDashboardPage: React.FC = () => {
               />
             </div>
             <select
+              value={placeStatusFilter}
+              onChange={(e) => setPlaceStatusFilter(e.target.value as 'all' | EntityStatus)}
+              aria-label="Filtrar locais por status"
+              className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#DE1F2A]"
+            >
+              <option value="all">Todos os Status ({places.length})</option>
+              <option value="pending">Pendentes ({pendingPlacesCount})</option>
+              <option value="published">Publicados</option>
+              <option value="draft">Rascunhos</option>
+              <option value="rejected">Rejeitados</option>
+              <option value="archived">Arquivados</option>
+            </select>
+            <select
               value={placeCityFilter}
               onChange={(e) => setPlaceCityFilter(e.target.value)}
+              aria-label="Filtrar locais por cidade"
               className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#DE1F2A]"
             >
               <option value="all">Todas as Cidades</option>
@@ -791,7 +899,9 @@ export const AdminDashboardPage: React.FC = () => {
           ) : (
             <div className="space-y-4">
               <div className="divide-y divide-gray-100">
-                {paginatedPlaces.map((place) => (
+                {paginatedPlaces.map((place) => {
+                  const statusBadge = getEntityStatusBadge(place.status);
+                  return (
                   <div
                     key={place.id}
                     className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 group hover:bg-gray-50/50 p-2 rounded-2xl transition"
@@ -827,17 +937,11 @@ export const AdminDashboardPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleTogglePlaceStatus(place)}
-                        title="Clique para alternar status"
-                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition flex items-center gap-1 ${
-                          place.status === 'published'
-                            ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                            : place.status === 'draft'
-                            ? 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                            : 'bg-amber-100 text-amber-800 hover:bg-amber-200'
-                        }`}
+                        title="Clique para alternar entre Publicado e Rascunho (ou edite para outros status)"
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition flex items-center gap-1 ${statusBadge.className}`}
                       >
                         <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                        <span>{place.status === 'published' ? 'Publicado' : place.status === 'draft' ? 'Rascunho' : 'Pendente'}</span>
+                        <span>{statusBadge.label}</span>
                       </button>
 
                       {/* Editar */}
@@ -870,7 +974,8 @@ export const AdminDashboardPage: React.FC = () => {
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
 
               {/* Controles de Paginação (Locais) */}
@@ -953,8 +1058,22 @@ export const AdminDashboardPage: React.FC = () => {
               />
             </div>
             <select
+              value={eventStatusFilter}
+              onChange={(e) => setEventStatusFilter(e.target.value as 'all' | EntityStatus)}
+              aria-label="Filtrar eventos por status"
+              className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#DE1F2A]"
+            >
+              <option value="all">Todos os Status ({events.length})</option>
+              <option value="pending">Pendentes ({pendingEventsCount})</option>
+              <option value="published">Publicados</option>
+              <option value="draft">Rascunhos</option>
+              <option value="rejected">Rejeitados</option>
+              <option value="archived">Arquivados</option>
+            </select>
+            <select
               value={eventCityFilter}
               onChange={(e) => setEventCityFilter(e.target.value)}
+              aria-label="Filtrar eventos por cidade"
               className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#DE1F2A]"
             >
               <option value="all">Todas as Cidades</option>
@@ -974,7 +1093,9 @@ export const AdminDashboardPage: React.FC = () => {
           ) : (
             <div className="space-y-4">
               <div className="divide-y divide-gray-100">
-                {paginatedEvents.map((event) => (
+                {paginatedEvents.map((event) => {
+                  const statusBadge = getEntityStatusBadge(event.status);
+                  return (
                   <div
                     key={event.id}
                     className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 group hover:bg-gray-50/50 p-2 rounded-2xl transition"
@@ -1014,15 +1135,11 @@ export const AdminDashboardPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleToggleEventStatus(event)}
-                        title="Clique para alternar status"
-                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition flex items-center gap-1 ${
-                          event.status === 'published'
-                            ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                            : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                        }`}
+                        title="Clique para alternar entre Publicado e Rascunho (ou edite para outros status)"
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition flex items-center gap-1 ${statusBadge.className}`}
                       >
                         <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                        <span>{event.status === 'published' ? 'Publicado' : 'Rascunho'}</span>
+                        <span>{statusBadge.label}</span>
                       </button>
 
                       <button
@@ -1053,7 +1170,8 @@ export const AdminDashboardPage: React.FC = () => {
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
 
               {/* Controles de Paginação (Eventos) */}
