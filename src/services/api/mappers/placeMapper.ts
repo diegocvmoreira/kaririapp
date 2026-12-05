@@ -50,6 +50,23 @@ export interface ApiPlaceRaw {
     name?: string | null;
     slug?: string | null;
   } | null;
+  reviews?: Array<{
+    id?: number;
+    place_id?: number;
+    user_id?: number;
+    user_name?: string;
+    user_avatar?: string | null;
+    user?: {
+      id?: number;
+      name?: string;
+      avatar?: string | null;
+    } | null;
+    rating?: number;
+    comment?: string;
+    content?: string;
+    status?: string;
+    created_at?: string;
+  }> | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -321,5 +338,20 @@ export function mapApiPlaceToPlace(raw: ApiPlaceRaw): Place {
     status: (raw.status as Place['status']) || 'pending',
     tags: Array.isArray(raw.tags) ? raw.tags : [],
     distance_km: typeof raw.distance_km === 'number' ? raw.distance_km : undefined,
+    reviews: Array.isArray(raw.reviews)
+      ? raw.reviews
+          .filter((rev) => !rev.status || rev.status === 'published')
+          .map((rev) => ({
+            id: Number(rev.id || 0),
+            place_id: Number(rev.place_id || raw.id),
+            user_id: rev.user_id ?? rev.user?.id,
+            user_name: String(rev.user?.name || rev.user_name || 'Visitante'),
+            user_avatar: rev.user?.avatar || rev.user_avatar || undefined,
+            rating: Number(rev.rating || 0),
+            comment: String(rev.comment || rev.content || ''),
+            status: (rev.status as 'published') || 'published',
+            created_at: String(rev.created_at || ''),
+          }))
+      : undefined,
   };
 }

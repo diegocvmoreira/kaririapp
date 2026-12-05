@@ -1,4 +1,5 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { Place, EventItem, BusinessClaim, User, City, Category, EntityStatus, UserRole } from '../types';
 import { placesApi } from '../services/api/places';
 import { eventsApi } from '../services/api/events';
@@ -6,6 +7,13 @@ import { businessClaimsApi } from '../services/api/businessClaims';
 import { usersApi } from '../services/api/users';
 import { citiesApi } from '../services/api/cities';
 import { categoriesApi } from '../services/api/categories';
+import {
+  reviewsApi,
+  AdminReviewItem,
+  AdminReviewDecisionStatus,
+  ReviewModerationStatus,
+  LaravelPaginationMeta,
+} from '../services/api/reviews';
 import {
   runPlacesDiagnostics,
   EndpointDiagnosticResult,
@@ -47,6 +55,9 @@ import {
   AlertCircle,
   RefreshCw,
   UploadCloud,
+  Archive,
+  Loader2,
+  X,
 } from 'lucide-react';
 
 const AdminThumbnail: React.FC<{
@@ -124,6 +135,49 @@ const getEntityStatusBadge = (status?: EntityStatus) => {
   }
 };
 
+const getReviewStatusBadge = (status: ReviewModerationStatus) => {
+  switch (status) {
+    case 'published':
+      return {
+        label: 'Publicado',
+        className: 'bg-emerald-100 text-emerald-800',
+      };
+    case 'rejected':
+      return {
+        label: 'Rejeitado',
+        className: 'bg-red-100 text-red-700',
+      };
+    case 'archived':
+      return {
+        label: 'Arquivado',
+        className: 'bg-slate-100 text-slate-700',
+      };
+    case 'pending':
+    default:
+      return {
+        label: 'Pendente',
+        className: 'bg-amber-100 text-amber-800',
+      };
+  }
+};
+
+const formatReviewDate = (rawDate?: string): string => {
+  if (!rawDate) return 'Data indisponível';
+  if (/^\d{4}-\d{2}-\d{2}/.test(rawDate)) {
+    const parsed = new Date(rawDate);
+    if (!Number.isNaN(parsed.getTime())) {
+      return new Intl.DateTimeFormat('pt-BR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(parsed);
+    }
+  }
+  return rawDate;
+};
+
 export const AdminDashboardPage: React.FC = () => {
   const [places, setPlaces] = useState<Place[]>([]);
   const [events, setEvents] = useState<EventItem[]>([]);
@@ -163,6 +217,29 @@ export const AdminDashboardPage: React.FC = () => {
 
   const [claimPage, setClaimPage] = useState(1);
   const CLAIMS_PER_PAGE = 5;
+
+  // Reviews moderation states
+  const [reviews, setReviews] = useState<AdminReviewItem[]>([]);
+  const [reviewsMeta, setReviewsMeta] = useState<LaravelPaginationMeta | null>(null);
+  const [reviewStatusFilter, setReviewStatusFilter] = useState<'all' | ReviewModerationStatus>('pending');
+  const [reviewPage, setReviewPage] = useState(1);
+  const [isLoadingReviews, setIsLoadingReviews] = useState(false);
+  const [reviewsError, setReviewsError] = useState<string | null>(null);
+  const [reviewStatusCounts, setReviewStatusCounts] = useState<Record<ReviewModerationStatus, number | null>>({
+    pending: null,
+    published: null,
+    rejected: null,
+    archived: null,
+  });
+  const [updatingReviewId, setUpdatingReviewId] = useState<number | null>(null);
+  const [confirmReviewAction, setConfirmReviewAction] = useState<{
+    review: AdminReviewItem;
+    targetStatus: 'rejected' | 'archived';
+  } | null>(null);
+  const [reviewActionFeedback, setReviewActionFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   useEffect(() => {
     setPlacePage(1);
@@ -204,6 +281,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadSeqRef = useRef(0);
+  const reviewLoadSeqRef = useRef(0);
 
   // Diagnostics runner state
   const [diagResults, setDiagResults] = useState<EndpointDiagnosticResult[]>([]);
@@ -217,6 +295,67 @@ export const AdminDashboardPage: React.FC = () => {
     feedbackTimerRef.current = setTimeout(() => setFeedback(null), 4000);
   };
 
+  const loadReviews = useCallback(
+    async (
+      statusFilter: 'all' | ReviewModerationStatus = reviewStatusFilter,
+      page: number = reviewPage,
+      refreshStatusCounts: boolean = false
+    ) => {
+      const seq = ++reviewLoadSeqRef.current;
+      setIsLoadingReviews(true);
+      setReviewsError(null);
+
+      try {
+        const res = await reviewsApi.getAdminAll(statusFilter, page);
+        if (seq !== reviewLoadSeqRef.current) return;
+
+        setReviews(res.data);
+        setReviewsMeta(res.meta || null);
+
+        if (statusFilter !== 'all') {
+          const totalForStatus = res.meta?.total ?? res.data.length;
+          setReviewStatusCounts((prev) => ({
+            ...prev,
+            [statusFilter]: totalForStatus,
+          }));
+        }
+
+        if (refreshStatusCounts) {
+          const statusesToFetch = (['pending', 'published', 'rejected', 'archived'] as ReviewModerationStatus[]).filter(
+            (st) => st !== statusFilter
+          );
+          const countResults = await Promise.allSettled(
+            statusesToFetch.map((st) => reviewsApi.getAdminAll(st, 1))
+          );
+          if (seq !== reviewLoadSeqRef.current) return;
+
+          setReviewStatusCounts((prev) => {
+            const next = { ...prev };
+            statusesToFetch.forEach((st, idx) => {
+              const outcome = countResults[idx];
+              if (outcome.status === 'fulfilled') {
+                next[st] = outcome.value.meta?.total ?? outcome.value.data.length;
+              }
+            });
+            return next;
+          });
+        }
+      } catch (err: unknown) {
+        if (seq !== reviewLoadSeqRef.current) return;
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível carregar as avaliações para moderação.';
+        setReviewsError(msg);
+      } finally {
+        if (seq === reviewLoadSeqRef.current) {
+          setIsLoadingReviews(false);
+        }
+      }
+    },
+    [reviewStatusFilter, reviewPage]
+  );
+
   const loadAllData = () => {
     const seq = ++loadSeqRef.current;
     setIsLoading(true);
@@ -228,7 +367,8 @@ export const AdminDashboardPage: React.FC = () => {
       usersApi.getAll(),
       citiesApi.getAll(),
       categoriesApi.getAll(),
-    ]).then(([placesRes, eventsRes, claimsRes, usersRes, citiesRes, categoriesRes]) => {
+      reviewsApi.getAdminAll('pending', 1),
+    ]).then(([placesRes, eventsRes, claimsRes, usersRes, citiesRes, categoriesRes, reviewsRes]) => {
       if (seq !== loadSeqRef.current) return;
       const errors: string[] = [];
 
@@ -249,6 +389,21 @@ export const AdminDashboardPage: React.FC = () => {
 
       if (categoriesRes.status === 'fulfilled') setCategories(categoriesRes.value);
       else errors.push(`Categorias: ${categoriesRes.reason instanceof Error ? categoriesRes.reason.message : 'erro desconhecido'}`);
+
+      if (reviewsRes.status === 'fulfilled') {
+        const pendingTotal = reviewsRes.value.meta?.total ?? reviewsRes.value.data.length;
+        setReviewStatusCounts((prev) => ({ ...prev, pending: pendingTotal }));
+        if (reviewStatusFilter === 'pending' && reviewPage === 1) {
+          setReviews(reviewsRes.value.data);
+          setReviewsMeta(reviewsRes.value.meta || null);
+          setReviewsError(null);
+        }
+      } else {
+        const reviewErrMsg =
+          reviewsRes.reason instanceof Error ? reviewsRes.reason.message : 'erro desconhecido';
+        errors.push(`Avaliações: ${reviewErrMsg}`);
+        setReviewsError(reviewErrMsg);
+      }
 
       if (errors.length > 0) {
         setLoadError(errors.join(' | '));
@@ -275,6 +430,23 @@ export const AdminDashboardPage: React.FC = () => {
       window.removeEventListener('kariri:events_updated', handleUpdate);
     };
   }, []);
+
+  useEffect(() => {
+    if (activeTab === 'reviews') {
+      loadReviews(reviewStatusFilter, reviewPage, true);
+    }
+  }, [activeTab, reviewStatusFilter, reviewPage, loadReviews]);
+
+  useEffect(() => {
+    if (!confirmReviewAction) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && updatingReviewId === null) {
+        setConfirmReviewAction(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmReviewAction, updatingReviewId]);
 
   // Place CRUD handlers
   const handleSavePlace = async (data: Partial<Place>) => {
@@ -468,6 +640,52 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
+  // Review moderation handler
+  const handleModerateReview = async (
+    review: AdminReviewItem,
+    targetStatus: AdminReviewDecisionStatus
+  ) => {
+    setUpdatingReviewId(review.id);
+    setReviewActionFeedback(null);
+    setReviewsError(null);
+
+    try {
+      const updated = await reviewsApi.updateAdminStatus(review.id, targetStatus);
+      const actionVerb =
+        targetStatus === 'published'
+          ? 'aprovada e publicada'
+          : targetStatus === 'rejected'
+          ? 'rejeitada'
+          : 'arquivada';
+      const successMessage = `Avaliação #${updated.id} de ${updated.user_name} foi ${actionVerb}.`;
+
+      showFeedback('success', successMessage);
+      setReviewActionFeedback({ type: 'success', message: successMessage });
+      setConfirmReviewAction(null);
+
+      // Recarrega a página atual (ou volta 1 página se o último item da página filtrada saiu do filtro)
+      const shouldStepBack =
+        reviewStatusFilter !== 'all' &&
+        reviews.length === 1 &&
+        reviewPage > 1;
+      const nextPage = shouldStepBack ? reviewPage - 1 : reviewPage;
+      if (nextPage !== reviewPage) {
+        setReviewPage(nextPage);
+      }
+      await loadReviews(reviewStatusFilter, nextPage, true);
+    } catch (err: unknown) {
+      const errMsg =
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível atualizar o status da avaliação.';
+      showFeedback('error', errMsg);
+      setReviewActionFeedback({ type: 'error', message: errMsg });
+      setReviewsError(errMsg);
+    } finally {
+      setUpdatingReviewId(null);
+    }
+  };
+
   // Diagnostics runner
   const handleRunDiagnostics = async () => {
     setIsRunningDiag(true);
@@ -603,6 +821,8 @@ export const AdminDashboardPage: React.FC = () => {
       {/* Toast Alert */}
       {feedback && (
         <div
+          role={feedback.type === 'error' ? 'alert' : 'status'}
+          aria-live={feedback.type === 'error' ? 'assertive' : 'polite'}
           className={`fixed top-4 right-4 z-50 p-4 rounded-2xl shadow-xl border flex items-center gap-3 animate-in slide-in-from-top duration-200 ${
             feedback.type === 'success'
               ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
@@ -796,10 +1016,16 @@ export const AdminDashboardPage: React.FC = () => {
           }`}
         >
           <Star className="w-3.5 h-3.5 text-amber-500" />
-          <span>Avaliações</span>
-          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">
-            Indisponível
+          <span>
+            Avaliações
+            {reviewStatusCounts.pending !== null ? ` (${reviewStatusCounts.pending} pendentes)` : ''}
           </span>
+          {(reviewStatusCounts.pending ?? 0) > 0 && (
+            <span
+              className="w-2 h-2 rounded-full bg-amber-500"
+              title={`${reviewStatusCounts.pending} avaliação(ões) pendente(s)`}
+            />
+          )}
         </button>
 
         <button
@@ -1754,25 +1980,316 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
       )}
 
-      {/* ABA: AVALIAÇÕES (Indisponível - rotas administrativas não suportadas pelo backend) */}
+      {/* ABA: MODERAÇÃO DE AVALIAÇÕES */}
       {activeTab === 'reviews' && (
-        <div className="bg-white rounded-3xl border border-gray-100 shadow-xs p-8 text-center space-y-4">
-          <div className="w-14 h-14 bg-gray-50 text-gray-400 rounded-full flex items-center justify-center mx-auto border border-gray-100">
-            <Star className="w-7 h-7 text-gray-300" />
+        <div className="bg-white rounded-3xl border border-gray-100 shadow-xs p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-4">
+            <div>
+              <h2 className="text-base font-bold text-gray-900">Moderação de Avaliações</h2>
+              <p className="text-xs text-gray-500">
+                Aprove, rejeite ou arquive avaliações enviadas pelos usuários antes da exibição pública
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => loadReviews(reviewStatusFilter, reviewPage, true)}
+              disabled={isLoadingReviews}
+              className="px-3.5 py-2 rounded-2xl border border-gray-200 bg-white hover:bg-gray-50 text-xs font-bold text-gray-700 flex items-center justify-center gap-1.5 transition disabled:opacity-50 self-start sm:self-auto"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingReviews ? 'animate-spin' : ''}`} />
+              <span>Atualizar Lista</span>
+            </button>
           </div>
-          <div className="max-w-md mx-auto space-y-2">
-            <h2 className="text-base font-bold text-gray-900">
-              Moderação de Avaliações Indisponível
-            </h2>
-            <p className="text-xs text-gray-500 leading-relaxed">
-              O backend atual não possui endpoints administrativos para moderação de avaliações. As chamadas foram desativadas e nenhuma rota fictícia foi criada.
-            </p>
+
+          {/* Filtros por Status */}
+          <div
+            className="flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label="Filtrar avaliações por status"
+          >
+            {(
+              [
+                { key: 'pending', label: 'Pendentes', count: reviewStatusCounts.pending },
+                { key: 'published', label: 'Publicadas', count: reviewStatusCounts.published },
+                { key: 'rejected', label: 'Rejeitadas', count: reviewStatusCounts.rejected },
+                { key: 'archived', label: 'Arquivadas', count: reviewStatusCounts.archived },
+                { key: 'all', label: 'Todas', count: null },
+              ] as const
+            ).map((filterOption) => {
+              const isSelected = reviewStatusFilter === filterOption.key;
+              return (
+                <button
+                  key={filterOption.key}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    setReviewStatusFilter(filterOption.key);
+                    setReviewPage(1);
+                    setReviewActionFeedback(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 border ${
+                    isSelected
+                      ? 'bg-black text-white border-black shadow-2xs'
+                      : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                  }`}
+                >
+                  <span>{filterOption.label}</span>
+                  {filterOption.count !== null && (
+                    <span
+                      className={`px-1.5 py-0.2 rounded-md text-[10px] font-black ${
+                        isSelected
+                          ? 'bg-white/20 text-white'
+                          : 'bg-white text-gray-600 border border-gray-200'
+                      }`}
+                    >
+                      {filterOption.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
-          <div className="pt-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-gray-100 text-gray-600">
-              <AlertCircle className="w-3.5 h-3.5 text-gray-400" />
-              Recurso administrativo indisponível na API oficial
-            </span>
+
+          {/* Mensagens acessíveis de sucesso / erro da moderação */}
+          {reviewActionFeedback && (
+            <div
+              role={reviewActionFeedback.type === 'error' ? 'alert' : 'status'}
+              aria-live={reviewActionFeedback.type === 'error' ? 'assertive' : 'polite'}
+              className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 text-xs font-semibold ${
+                reviewActionFeedback.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-red-50 border-red-200 text-red-900'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {reviewActionFeedback.type === 'success' ? (
+                  <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                )}
+                <span>{reviewActionFeedback.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReviewActionFeedback(null)}
+                className="text-[11px] font-bold underline shrink-0"
+              >
+                Fechar
+              </button>
+            </div>
+          )}
+
+          {reviewsError && (
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="p-4 bg-red-50 border border-red-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-red-800"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">Erro ao carregar ou moderar avaliações</p>
+                  <p className="text-[11px] text-red-700 mt-0.5">{reviewsError}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => loadReviews(reviewStatusFilter, reviewPage, true)}
+                className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shrink-0 self-start sm:self-center transition"
+              >
+                Tentar novamente
+              </button>
+            </div>
+          )}
+
+          {/* Lista de Avaliações */}
+          <div aria-busy={isLoadingReviews} className="space-y-3">
+            {isLoadingReviews ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="py-12 flex flex-col items-center justify-center gap-2 text-xs text-gray-500"
+              >
+                <Loader2 className="w-6 h-6 animate-spin text-[#DE1F2A]" />
+                <span className="font-semibold">Carregando avaliações...</span>
+              </div>
+            ) : reviews.length === 0 ? (
+              <div className="text-center py-12 text-gray-400 text-xs">
+                Nenhuma avaliação encontrada para o filtro selecionado.
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="space-y-3">
+                  {reviews.map((review) => {
+                    const statusBadge = getReviewStatusBadge(review.status);
+                    const isUpdatingThis = updatingReviewId === review.id;
+                    const roundedRating = Math.max(0, Math.min(5, Math.round(review.rating)));
+
+                    return (
+                      <article
+                        key={review.id}
+                        className="p-4 rounded-2xl border border-gray-100 bg-gray-50/60 space-y-3"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-bold text-gray-900">
+                                {review.user_name}
+                              </span>
+                              {review.user_email && (
+                                <span className="text-[11px] text-gray-400">
+                                  ({review.user_email})
+                                </span>
+                              )}
+                              <span
+                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${statusBadge.className}`}
+                              >
+                                {statusBadge.label}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600">
+                              <span className="font-semibold text-[#DE1F2A]">
+                                {review.place_slug ? (
+                                  <Link
+                                    to={`/local/${review.place_slug}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 hover:underline"
+                                  >
+                                    <span>{review.place_name}</span>
+                                    <ExternalLink className="w-3 h-3" />
+                                  </Link>
+                                ) : (
+                                  review.place_name
+                                )}
+                              </span>
+                              <span aria-hidden="true">•</span>
+                              <span
+                                className="inline-flex items-center gap-0.5 text-amber-500 font-bold"
+                                aria-label={`Nota ${review.rating} de 5`}
+                              >
+                                {Array.from({ length: 5 }).map((_, starIdx) => (
+                                  <Star
+                                    key={starIdx}
+                                    className={`w-3.5 h-3.5 ${
+                                      starIdx < roundedRating
+                                        ? 'fill-amber-400 text-amber-500'
+                                        : 'text-gray-300'
+                                    }`}
+                                  />
+                                ))}
+                                <span className="ml-1 text-gray-700 text-[11px]">
+                                  {review.rating}/5
+                                </span>
+                              </span>
+                              <span aria-hidden="true">•</span>
+                              <span className="inline-flex items-center gap-1 text-[11px] text-gray-400">
+                                <Clock className="w-3 h-3" />
+                                <span>{formatReviewDate(review.created_at)}</span>
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Ações de Moderação */}
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={isUpdatingThis || review.status === 'published'}
+                              onClick={() => handleModerateReview(review, 'published')}
+                              aria-label={`Aprovar avaliação de ${review.user_name}`}
+                              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-2xs disabled:opacity-45 disabled:pointer-events-none"
+                            >
+                              {isUpdatingThis ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <CheckCircle className="w-3.5 h-3.5" />
+                              )}
+                              <span>Aprovar</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={isUpdatingThis || review.status === 'rejected'}
+                              onClick={() =>
+                                setConfirmReviewAction({ review, targetStatus: 'rejected' })
+                              }
+                              aria-label={`Rejeitar avaliação de ${review.user_name}`}
+                              className="px-3 py-1.5 rounded-xl border border-red-200 bg-white text-red-600 hover:bg-red-50 text-xs font-bold transition flex items-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              <span>Rejeitar</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={isUpdatingThis || review.status === 'archived'}
+                              onClick={() =>
+                                setConfirmReviewAction({ review, targetStatus: 'archived' })
+                              }
+                              aria-label={`Arquivar avaliação de ${review.user_name}`}
+                              className="px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-gray-700 hover:bg-gray-100 text-xs font-bold transition flex items-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none"
+                            >
+                              <Archive className="w-3.5 h-3.5" />
+                              <span>Arquivar</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <p className="text-xs text-gray-700 bg-white p-3 rounded-xl border border-gray-100 leading-relaxed whitespace-pre-wrap">
+                          {review.comment || '(Sem comentário)'}
+                        </p>
+                      </article>
+                    );
+                  })}
+                </div>
+
+                {/* Paginação Laravel */}
+                {reviewsMeta && reviewsMeta.last_page > 1 && (
+                  <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-gray-100 px-2">
+                    <span className="text-xs text-gray-500">
+                      Mostrando{' '}
+                      <strong className="text-gray-900">{reviewsMeta.from ?? 1}</strong> a{' '}
+                      <strong className="text-gray-900">
+                        {reviewsMeta.to ?? reviews.length}
+                      </strong>{' '}
+                      de <strong className="text-gray-900">{reviewsMeta.total}</strong> avaliações
+                    </span>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setReviewPage((p) => Math.max(1, p - 1))}
+                        disabled={reviewsMeta.current_page <= 1 || isLoadingReviews}
+                        className="p-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-40 disabled:pointer-events-none transition flex items-center gap-1 text-xs font-semibold px-2"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                        <span>Anterior</span>
+                      </button>
+
+                      <span className="text-xs font-bold text-gray-700 px-2">
+                        {reviewsMeta.current_page} / {reviewsMeta.last_page}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReviewPage((p) => Math.min(reviewsMeta.last_page, p + 1))
+                        }
+                        disabled={
+                          reviewsMeta.current_page >= reviewsMeta.last_page || isLoadingReviews
+                        }
+                        className="p-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-40 disabled:pointer-events-none transition flex items-center gap-1 text-xs font-semibold px-2"
+                      >
+                        <span>Próxima</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1932,6 +2449,122 @@ export const AdminDashboardPage: React.FC = () => {
         itemType={deleteTarget?.type || 'local'}
         isDeleting={isDeleting}
       />
+
+      {/* Modal de confirmação antes de rejeitar ou arquivar avaliação */}
+      {confirmReviewAction && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-review-moderation-title"
+          onClick={() => {
+            if (updatingReviewId === null) setConfirmReviewAction(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-3xl shadow-2xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+              <div
+                className={`flex items-center gap-2 ${
+                  confirmReviewAction.targetStatus === 'rejected'
+                    ? 'text-red-600'
+                    : 'text-slate-700'
+                }`}
+              >
+                {confirmReviewAction.targetStatus === 'rejected' ? (
+                  <XCircle className="w-5 h-5 shrink-0" />
+                ) : (
+                  <Archive className="w-5 h-5 shrink-0" />
+                )}
+                <h3
+                  id="confirm-review-moderation-title"
+                  className="font-bold text-gray-900 text-sm sm:text-base"
+                >
+                  {confirmReviewAction.targetStatus === 'rejected'
+                    ? 'Confirmar Rejeição da Avaliação'
+                    : 'Confirmar Arquivamento da Avaliação'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar confirmação"
+                disabled={updatingReviewId !== null}
+                onClick={() => setConfirmReviewAction(null)}
+                className="w-7 h-7 rounded-full bg-gray-100 flex items-center justify-center text-gray-500 hover:bg-gray-200 disabled:opacity-50"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 text-xs text-gray-600 leading-relaxed">
+              <p>
+                {confirmReviewAction.targetStatus === 'rejected' ? (
+                  <>
+                    Tem certeza de que deseja <strong className="text-red-700">rejeitar</strong> a avaliação de{' '}
+                    <strong className="text-gray-900">{confirmReviewAction.review.user_name}</strong> para{' '}
+                    <strong className="text-gray-900">{confirmReviewAction.review.place_name}</strong>?
+                  </>
+                ) : (
+                  <>
+                    Tem certeza de que deseja <strong className="text-slate-900">arquivar</strong> a avaliação de{' '}
+                    <strong className="text-gray-900">{confirmReviewAction.review.user_name}</strong> para{' '}
+                    <strong className="text-gray-900">{confirmReviewAction.review.place_name}</strong>?
+                  </>
+                )}
+              </p>
+
+              <p className="p-3 rounded-xl bg-gray-50 border border-gray-200 text-gray-700 italic">
+                "{confirmReviewAction.review.comment}"
+              </p>
+
+              <p className="text-[11px] text-gray-500">
+                Avaliações rejeitadas ou arquivadas não são exibidas na área pública nem entram no cálculo da média do local.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmReviewAction(null)}
+                disabled={updatingReviewId !== null}
+                className="px-4 py-2 rounded-xl border border-gray-200 text-gray-600 text-xs font-bold hover:bg-gray-100 transition disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={updatingReviewId !== null}
+                onClick={() =>
+                  handleModerateReview(
+                    confirmReviewAction.review,
+                    confirmReviewAction.targetStatus
+                  )
+                }
+                className={`px-4 py-2 rounded-xl text-white text-xs font-bold transition flex items-center gap-1.5 shadow-xs disabled:opacity-50 ${
+                  confirmReviewAction.targetStatus === 'rejected'
+                    ? 'bg-red-600 hover:bg-red-700'
+                    : 'bg-slate-800 hover:bg-slate-900'
+                }`}
+              >
+                {updatingReviewId === confirmReviewAction.review.id && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                )}
+                <span>
+                  {confirmReviewAction.targetStatus === 'rejected'
+                    ? updatingReviewId === confirmReviewAction.review.id
+                      ? 'Rejeitando...'
+                      : 'Sim, Rejeitar'
+                    : updatingReviewId === confirmReviewAction.review.id
+                    ? 'Arquivando...'
+                    : 'Sim, Arquivar'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -332,6 +332,13 @@ export const PlaceDetailPage: React.FC = () => {
     return place.cover_image ? [place.cover_image] : [];
   }, [place]);
 
+  const publicReviews = useMemo(() => {
+    if (!place?.reviews) return [];
+    return place.reviews.filter(
+      (rev) => rev.status !== 'rejected' && rev.status !== 'archived'
+    );
+  }, [place]);
+
   if (isLoading) {
     return (
       <div className="max-w-4xl mx-auto px-4 py-8">
@@ -851,7 +858,7 @@ export const PlaceDetailPage: React.FC = () => {
             </p>
           </div>
           <span className="text-xs font-semibold text-[#DE1F2A]">
-            {place.reviews?.length || 0} avaliações
+            {publicReviews.length} avaliações
           </span>
         </div>
 
@@ -997,9 +1004,9 @@ export const PlaceDetailPage: React.FC = () => {
         )}
 
         {/* Existing Reviews List */}
-        {place.reviews && place.reviews.length > 0 ? (
+        {publicReviews.length > 0 ? (
           <div className="space-y-3 divide-y divide-gray-100">
-            {place.reviews.map((rev) => (
+            {publicReviews.map((rev) => (
               <div key={rev.id} className="pt-3 first:pt-0 space-y-1.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
